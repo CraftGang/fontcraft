@@ -19,6 +19,9 @@ use super::Library;
 use super::activation::{Change, Target};
 use crate::words::LibraryWords;
 
+/// The id of the Duplicates page in the Settings window.
+pub(crate) const PAGE: &str = "duplicates";
+
 /// One copy of a font: its file, the file's size in bytes, and its modification time in seconds
 /// since 1970.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,13 +56,20 @@ pub struct State {
     pub(crate) ticked: BTreeSet<PathBuf>,
     /// The confirmation is open.
     pub(crate) confirming: bool,
-    /// The list, and the snapshot it was worked out from.
-    listed: Option<(usize, Arc<Vec<Duplicate>>)>,
+    /// The list, and the generation of the snapshot it was worked out from.
+    listed: Option<(u64, Arc<Vec<Duplicate>>)>,
     /// Files whose fonts are being deactivated before they are deleted, and those fonts.
     waiting: Option<(Vec<PathBuf>, Vec<FaceId>)>,
     /// Fonts to activate again once the library no longer lists the deleted files.
     reactivate: Option<(Vec<PathBuf>, Vec<FaceId>)>,
     pub(crate) outcome: Option<Outcome>,
+}
+
+impl State {
+    /// A deletion is under way: its fonts are being deactivated, or activated again.
+    pub(crate) fn busy(&self) -> bool {
+        self.waiting.is_some() || self.reactivate.is_some()
+    }
 }
 
 /// The library-folder files of `face`'s copies, the hidden ones included.
@@ -144,6 +154,29 @@ pub fn lost(snapshot: &Snapshot, ticked: &BTreeSet<PathBuf>) -> Vec<String> {
     names
 }
 
+/// The paths of `paths` that are not files of the library's folders in `snapshot`: unscanned
+/// files, files outside the folders and installed fonts.
+fn outside(snapshot: &Snapshot, paths: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
+    let library: BTreeSet<&Path> =
+        (0u32..).zip(&snapshot.files).filter(|&(at, _)| snapshot.file_origin(at).is_none()).map(|(_, file)| file.key.path.as_path()).collect();
+    paths.iter().filter(|path| !library.contains(path.as_path())).cloned().collect()
+}
+
+/// Why deleting `paths` is refused in `snapshot`: a path that is not a library file, or a font
+/// whose last copy is among them.
+fn refusal(snapshot: &Snapshot, paths: &BTreeSet<PathBuf>, words: &LibraryWords) -> Option<String> {
+    let outside = outside(snapshot, paths);
+    if !outside.is_empty() {
+        let files = outside.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(", ");
+        return Some(words.duplicates_not_library.fill(&[("files", files.as_str())]).to_string());
+    }
+    let lost = lost(snapshot, paths);
+    if !lost.is_empty() {
+        return Some(words.duplicates_last_copy.fill(&[("fonts", lost.join(", ").as_str())]).to_string());
+    }
+    None
+}
+
 /// Whether a face in `state` is wanted, so it is deactivated before its file is deleted.
 fn wanted(state: &FaceState) -> bool {
     matches!(state, FaceState::Active | FaceState::Pending | FaceState::Waiting(_) | FaceState::Blocked(_) | FaceState::Failed(_))
@@ -152,7 +185,7 @@ fn wanted(state: &FaceState) -> bool {
 impl Library {
     /// The fonts in more than one file of the library's folders, worked out once per snapshot.
     pub(crate) fn duplicates(&mut self) -> Arc<Vec<Duplicate>> {
-        let at = Arc::as_ptr(&self.snapshot) as usize;
+        let at = self.snapshot.generation;
         match &self.duplicates.listed {
             Some((of, list)) if *of == at => Arc::clone(list),
             _ => {
@@ -163,16 +196,19 @@ impl Library {
         }
     }
 
-    /// Deletes the files `paths` for good, once their active fonts are deactivated; refused, with
-    /// the reason in the outcome, while it would take the last copy of a font or activation can't
-    /// be changed.
+    /// Deletes the files `paths` for good, once their active fonts are deactivated. Refused, with
+    /// the reason in the outcome, while another deletion is under way, while a path is not a file
+    /// of the library's folders, while it would take the last copy of a font, or while activation
+    /// can't be changed.
     pub(crate) fn delete_copies(&mut self, paths: Vec<PathBuf>, words: &LibraryWords) {
         self.duplicates.confirming = false;
-        let ticked: BTreeSet<PathBuf> = paths.iter().cloned().collect();
-        let lost = lost(&self.snapshot, &ticked);
-        if !lost.is_empty() {
-            let refused = words.duplicates_last_copy.fill(&[("fonts", lost.join(", ").as_str())]).to_string();
-            self.duplicates.outcome = Some(Outcome { refused: Some(refused), ..Outcome::default() });
+        let ticked: BTreeSet<PathBuf> = paths.into_iter().collect();
+        if ticked.is_empty() {
+            return;
+        }
+        let refused = if self.duplicates.busy() { Some(words.duplicates_busy.as_str().to_owned()) } else { refusal(&self.snapshot, &ticked, words) };
+        if let Some(refused) = refused {
+            self.refuse_deletion(refused);
             return;
         }
         let state = self.activation.state_arc();
@@ -188,14 +224,20 @@ impl Library {
         faces.dedup();
         if !faces.is_empty() {
             if let Some(why) = self.activation.refused(words) {
-                let refused = words.duplicates_refused.fill(&[("reason", why.as_str())]).to_string();
-                self.duplicates.outcome = Some(Outcome { refused: Some(refused), ..Outcome::default() });
+                self.refuse_deletion(words.duplicates_refused.fill(&[("reason", why.as_str())]).to_string());
                 return;
             }
             self.change_activation(&Target::Faces(faces.clone()), Change::Deactivate);
         }
         self.duplicates.outcome = None;
-        self.duplicates.waiting = Some((paths, faces));
+        self.duplicates.waiting = Some((ticked.into_iter().collect(), faces));
+    }
+
+    /// Says on the page, and to a screen reader at once, why nothing was deleted.
+    fn refuse_deletion(&mut self, refused: String) {
+        announce(&self.repaint, refused.clone(), Politeness::Assertive);
+        self.duplicates.outcome = Some(Outcome { refused: Some(refused), ..Outcome::default() });
+        self.repaint.request_repaint();
     }
 }
 
@@ -206,6 +248,13 @@ pub(super) fn pump(library: &mut Library, words: &LibraryWords, format: &Format)
         let state = library.activation.state_arc();
         if faces.iter().any(|&face| *state.face(face) == FaceState::Pending) {
             library.duplicates.waiting = Some((paths, faces));
+        } else if let Some(refused) = refusal(&library.snapshot, &paths.iter().cloned().collect(), words) {
+            // The library changed while the fonts were deactivated: they come back as they were.
+            library.refuse_deletion(refused);
+            let faces: Vec<FaceId> = faces.into_iter().filter(|&face| library.snapshot.face(face).is_some()).collect();
+            if !faces.is_empty() {
+                library.activation.request(Request::Activate(faces));
+            }
         } else {
             let mut outcome = Outcome::default();
             let mut gone = Vec::new();
@@ -221,7 +270,16 @@ pub(super) fn pump(library: &mut Library, words: &LibraryWords, format: &Format)
             library.duplicates.ticked.retain(|path| !gone.contains(path));
             library.service.rescan();
             let n = outcome.deleted as u64;
-            announce(&library.repaint, words.duplicates_deleted.text(n, &format.integer(n)).to_string(), Politeness::Polite);
+            let deleted = words.duplicates_deleted.text(n, &format.integer(n)).to_string();
+            if outcome.failed.is_empty() {
+                announce(&library.repaint, deleted, Politeness::Polite);
+            } else {
+                let failed = outcome.failed.iter().map(|(file, error)| {
+                    words.duplicates_failed.fill(&[("file", file.display().to_string().as_str()), ("error", error.as_str())]).to_string()
+                });
+                let text = std::iter::once(deleted).chain(failed).collect::<Vec<_>>().join(" ");
+                announce(&library.repaint, text, Politeness::Assertive);
+            }
             library.duplicates.outcome = Some(outcome);
             if !faces.is_empty() {
                 library.duplicates.reactivate = Some((gone, faces));
@@ -246,5 +304,19 @@ impl Library {
     /// The names of the fonts whose last copy is among the files `ticked`.
     pub(crate) fn lost_copies(&self, ticked: &BTreeSet<PathBuf>) -> Vec<String> {
         lost(&self.snapshot, ticked)
+    }
+
+    /// Why the ticked copies can't be deleted: they hold the last copy of a font.
+    pub(crate) fn keep_one(&self, words: &LibraryWords) -> Option<String> {
+        if self.duplicates.ticked.is_empty() {
+            return None;
+        }
+        let lost = self.lost_copies(&self.duplicates.ticked);
+        (!lost.is_empty()).then(|| words.duplicates_keep_one.fill(&[("fonts", lost.join(", ").as_str())]).to_string())
+    }
+
+    /// Opens Settings on the Duplicates page.
+    pub(crate) fn show_duplicates(&mut self) {
+        self.activation_ui.settings.open_on(PAGE);
     }
 }

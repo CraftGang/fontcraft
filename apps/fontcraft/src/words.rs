@@ -1074,12 +1074,15 @@ craft::ui::words! {
         /// `{file}` the copy's path.
         duplicates_show_named: template "fontLibrary.duplicatesShowNamed" = "Show {file} in its folder";
         /// `{date}` the day the file was last changed.
-        duplicates_added: template "fontLibrary.duplicatesAdded" = "added {date}";
+        duplicates_changed: template "fontLibrary.duplicatesChanged" = "changed {date}";
         /// `{fonts}` the names of the fonts.
         duplicates_keep_one: template "fontLibrary.duplicatesKeepOne" = "The ticked files hold the last copy of {fonts}. Untick one copy of each to keep it.";
         /// `{fonts}` the names of the fonts.
         duplicates_last_copy: template "fontLibrary.duplicatesLastCopy" = "Nothing was deleted: the ticked files hold the last copy of {fonts}.";
         /// `{reason}` why activation can't be changed.
+        /// `{files}` the paths of the files.
+        duplicates_not_library: template "fontLibrary.duplicatesNotLibrary" = "Nothing was deleted: these files are not fonts in your library's folders: {files}";
+        duplicates_busy: "fontLibrary.duplicatesBusy" = "Nothing was deleted: the last deletion is still under way.";
         duplicates_refused: template "fontLibrary.duplicatesRefused" = "Nothing was deleted: active fonts in these files can't be deactivated now. {reason}";
         duplicates_deleted: count "fontLibrary.duplicatesDeleted" = "Deleted {n} file." | "Deleted {n} files.";
         /// `{file}` the file's path, `{error}` the system's message.

@@ -3775,6 +3775,24 @@ fn deleting_every_copy_of_a_font_is_refused_and_leaves_the_files() {
 }
 
 #[test]
+fn deleting_a_file_outside_the_library_is_refused_and_deletes_nothing() {
+    let (fonts, ledger, other) =
+        (temp_folder("duplicates-outside"), temp_folder("duplicates-outside-ledger"), temp_folder("duplicates-outside-other"));
+    let (mut fx, shared, old, new) = library_with_two_copies(&fonts, &ledger);
+    let stranger = other.0.join("Hack-Regular.ttf");
+    std::fs::write(&stranger, HACK_REGULAR).expect("a font is written");
+    shared.borrow_mut().as_mut().expect("open").ask(Action::DeleteCopies(vec![new.clone(), stranger.clone()]));
+    fx.settle();
+    fx.settle();
+
+    assert!(stranger.is_file() && new.is_file() && old.is_file(), "no file is deleted");
+    let held = shared.borrow();
+    let outcome = held.as_ref().expect("open").duplicates.outcome.clone().expect("the page says why");
+    assert_eq!(outcome.deleted, 0, "nothing is deleted");
+    assert!(outcome.refused.is_some_and(|why| why.contains(&stranger.display().to_string())), "the reason names the file");
+}
+
+#[test]
 fn the_duplicates_page_asks_before_deleting_naming_each_file_and_cancel_deletes_nothing() {
     let (fonts, ledger) = (temp_folder("duplicates-page"), temp_folder("duplicates-page-ledger"));
     let (mut fx, shared, old, new) = library_with_two_copies(&fonts, &ledger);

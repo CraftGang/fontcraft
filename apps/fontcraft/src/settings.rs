@@ -35,7 +35,8 @@ use craft::ui::text::TextField;
 
 use craft_font_library::MarkId;
 
-use crate::library::duplicates::{Duplicate, Outcome, all_but_oldest};
+use crate::library::commands::LibraryCommand;
+use crate::library::duplicates::{Duplicate, Outcome, PAGE as DUPLICATES};
 use crate::library::{Action, Library};
 use crate::look::SuiteLook;
 use crate::prefs::{FolderImport, ImportPrefs, InLibrary, Layout, Prefs, SAMPLE_SIZES as SIZES, SamePlace, SampleAlign, ScrollSpeed};
@@ -79,6 +80,14 @@ pub struct SettingsWindow {
     state: PreferencesState,
     online: Online,
     startup: StartupPage,
+}
+
+impl SettingsWindow {
+    /// Opens the window on the page `page`.
+    pub fn open_on(&mut self, page: &str) {
+        self.open = true;
+        page.clone_into(&mut self.state.selected);
+    }
 }
 
 /// What the Online page keeps between passes.
@@ -251,11 +260,8 @@ enum LibraryAsk {
     MarkMissing(bool),
     /// Tick or untick a copy on the Duplicates page.
     Tick(PathBuf, bool),
-    /// Tick every copy but each font's oldest.
-    TickOldest,
-    UntickAll,
-    /// Open or close the confirmation of the deletion.
-    Confirm(bool),
+    /// Close the confirmation of the deletion.
+    CloseConfirmation,
     /// Delete these files for good.
     Delete(Vec<PathBuf>),
     Reveal(PathBuf),
@@ -284,12 +290,7 @@ impl LibraryAsk {
                     library.duplicates.ticked.remove(&path);
                 }
             }
-            LibraryAsk::TickOldest => {
-                let list = library.duplicates();
-                library.duplicates.ticked = all_but_oldest(&list);
-            }
-            LibraryAsk::UntickAll => library.duplicates.ticked.clear(),
-            LibraryAsk::Confirm(open) => library.duplicates.confirming = open,
+            LibraryAsk::CloseConfirmation => library.duplicates.confirming = false,
             LibraryAsk::Delete(paths) => library.ask(Action::DeleteCopies(paths)),
             LibraryAsk::Reveal(path) => library.ask(Action::Reveal(path)),
         }
@@ -608,7 +609,7 @@ impl PreferencesModel for Pages<'_> {
             PageSpec::new("appearance", words.appearance_page.as_str(), appearance).resettable(false),
             font_list,
             PageSpec::new("library", words.library.as_str(), library).resettable(false),
-            PageSpec::custom("duplicates", words.duplicates_page.as_str()).keywords("duplicate copies copy delete").resettable(false),
+            PageSpec::custom(DUPLICATES, words.duplicates_page.as_str()).keywords("duplicate copies copy delete").resettable(false),
             self.import_page(),
             PageSpec::new("activation", words.act_page.as_str(), activation).resettable(false),
             PageSpec::new("online", words.online.as_str(), online).group(GroupSpec::new(None, advanced)).resettable(false),
@@ -703,7 +704,7 @@ impl PreferencesModel for Pages<'_> {
     }
 
     fn custom_page(&mut self, ui: &mut Ui, page: &str) -> bool {
-        if page == "duplicates" {
+        if page == DUPLICATES {
             self.duplicates_page(ui);
         }
         false
@@ -743,16 +744,11 @@ impl Pages<'_> {
             let ticked = page.ticked.len() as u64;
             Row::new().wrap(true).gap(Gap::Item).show(ui, |ui, _| {
                 Text::new(Label::from(summary.to_string())).show(ui);
-                if Button::new(words.duplicates_tick_oldest.clone()).variant(Variant::SECONDARY).show(ui).clicked() {
-                    asks.push(LibraryAsk::TickOldest);
-                }
-                if Button::new(words.duplicates_untick.clone()).variant(Variant::SECONDARY).enabled(ticked > 0).show(ui).clicked() {
-                    asks.push(LibraryAsk::UntickAll);
-                }
-                let delete = Button::new(words.duplicates_delete.text(ticked, &format.integer(ticked))).variant(Variant::DANGER);
-                if delete.enabled(ticked > 0 && page.lost.is_empty()).show(ui).clicked() {
-                    asks.push(LibraryAsk::Confirm(true));
-                }
+                // The buttons fire the library's commands, which say when they are enabled.
+                Button::command(LibraryCommand::TickDuplicateCopies).label(words.duplicates_tick_oldest.clone()).variant(Variant::SECONDARY).show(ui);
+                Button::command(LibraryCommand::UntickDuplicateCopies).label(words.duplicates_untick.clone()).variant(Variant::SECONDARY).show(ui);
+                let delete = words.duplicates_delete.text(ticked, &format.integer(ticked));
+                Button::command(LibraryCommand::DeleteDuplicateCopies).label(delete).variant(Variant::DANGER).show(ui);
             });
             if !page.lost.is_empty() {
                 let text = words.duplicates_keep_one.fill(&[("fonts", page.lost.join(", ").as_str())]);
@@ -789,7 +785,7 @@ impl Pages<'_> {
                         let mut facts = vec![units.file_size(copy.len)];
                         facts.extend(copy.modified.map(|secs| {
                             let date = dates.format(DateTime::from_unix(secs, TimeZone::Local), DateStyle::DATE);
-                            words.duplicates_added.fill(&[("date", date.as_str())]).to_string()
+                            words.duplicates_changed.fill(&[("date", date.as_str())]).to_string()
                         }));
                         let facts = facts.join(" · ");
                         Stack::new().gap(Gap::None).show(ui, |ui, _| {
@@ -851,7 +847,7 @@ impl Pages<'_> {
                 });
             });
         if out.output.closed.is_some() || !open {
-            self.asks.push(LibraryAsk::Confirm(false));
+            self.asks.push(LibraryAsk::CloseConfirmation);
             if out.output.picked == Some(0) {
                 self.asks.push(LibraryAsk::Delete(paths));
             }

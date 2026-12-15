@@ -219,6 +219,19 @@ pub enum LibraryCommand {
     /// Show the families with a font in more than one file of the library, in Needs Attention.
     #[command(label = "Resolve Duplicates…", icon = "warning")]
     ResolveDuplicates,
+    /// Open Settings on its Duplicates page, which lists the fonts in more than one file of the
+    /// library's folders with each of their copies.
+    #[command(label = "Duplicate Files…", icon = "copy")]
+    ShowDuplicateFiles,
+    /// Tick, on the Duplicates page, every copy but each font's oldest.
+    #[command(label = "Tick All but the Oldest Copy", icon = "success")]
+    TickDuplicateCopies,
+    /// Untick every copy on the Duplicates page.
+    #[command(label = "Untick All Copies", icon = "eraser")]
+    UntickDuplicateCopies,
+    /// Ask to delete the copies ticked on the Duplicates page, for good.
+    #[command(label = "Delete Ticked Copies…", icon = "trash")]
+    DeleteDuplicateCopies,
     /// Ask for font files and copy them into the standard folder.
     #[command(label = "Import Fonts…", icon = "import")]
     ImportFonts,
@@ -297,6 +310,11 @@ struct StatesKey {
     /// The selected families have files in the library's folders, which can go to the Trash.
     trashable: bool,
     duplicated: bool,
+    /// Copies are ticked on the Duplicates page, a deletion is under way, and why the ticked
+    /// copies can't be deleted.
+    ticked_copies: bool,
+    deleting_copies: bool,
+    keep_one: Option<String>,
     /// Undo has a move to the Trash to take back.
     undo_trash: bool,
     /// A family to print, and a print or a save under way.
@@ -375,6 +393,9 @@ impl Commands {
             exporting: library.exports.busy(),
             trashable: library.selection.items.iter().any(|key| library.snapshot.family(key).is_some_and(|family| family.in_library())),
             duplicated: library.snapshot.duplicated > 0,
+            ticked_copies: !library.duplicates.ticked.is_empty(),
+            deleting_copies: library.duplicates.busy(),
+            keep_one: library.keep_one(words),
             undo_trash: library.trash.undoable(),
             printable: library.shown_lead().is_some(),
             printing: library.printing.busy(),
@@ -465,6 +486,13 @@ impl Commands {
             };
             states.set(LibraryCommand::MoveToTrash, trash);
             states.set(LibraryCommand::ResolveDuplicates, CommandState::new().enabled(key.duplicated));
+            states.set(LibraryCommand::UntickDuplicateCopies, CommandState::new().enabled(key.ticked_copies));
+            let delete = match &key.keep_one {
+                Some(why) => CommandState::new().enabled(false).hint(why.as_str()),
+                None if key.deleting_copies => CommandState::new().enabled(false).hint(words.duplicates_busy.as_str()),
+                None => CommandState::new().enabled(key.ticked_copies),
+            };
+            states.set(LibraryCommand::DeleteDuplicateCopies, delete);
             states.set(LibraryCommand::UndoTrash, CommandState::new().enabled(key.undo_trash));
             for command in [LibraryCommand::PrintSpecimen, LibraryCommand::PrintGlyphs, LibraryCommand::SaveGlyphsPdf] {
                 states.set(command, CommandState::new().enabled(key.printable && !key.printing));
@@ -642,6 +670,18 @@ impl Library {
                 }
             }
             LibraryCommand::ResolveDuplicates => self.place = Place::Library(View::NeedsAttention),
+            LibraryCommand::ShowDuplicateFiles => self.show_duplicates(),
+            LibraryCommand::TickDuplicateCopies => {
+                let list = self.duplicates();
+                self.duplicates.ticked = super::duplicates::all_but_oldest(&list);
+            }
+            LibraryCommand::UntickDuplicateCopies => self.duplicates.ticked.clear(),
+            LibraryCommand::DeleteDuplicateCopies => {
+                if !self.duplicates.ticked.is_empty() && !self.duplicates.busy() {
+                    self.show_duplicates();
+                    self.duplicates.confirming = true;
+                }
+            }
             LibraryCommand::ImportFonts => self.ask(Action::PickImport),
             LibraryCommand::CleanFontCaches => self.ask(Action::CleanCaches),
             LibraryCommand::UndoTrash => self.ask(Action::UndoTrash),
