@@ -49,14 +49,14 @@ eframe = { workspace = true, features = ["accesskit"] }
 env_logger = { workspace = true }
 craft-font-activation = { path = "../../crates/activation" }
 craft-font-library = { path = "../../crates/library" }
-# The compressed Unicode character names.
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 log = { workspace = true }
 serde = { workspace = true }
 # The record of the files moved to the Trash, which Undo puts back.
 serde_json = "1"
 # The Glyphs tab's character maps and glyph names.
 skrifa = { workspace = true }
+# The Unicode character names the Glyphs tab shows and searches.
+unicode_names2 = "4"
 # Clean Font Caches: which apps are open, read from the system's process list in this process
 # (MIT; the version craft-platform pins).
 sysinfo = { version = "=0.39.6", default-features = false, features = ["system"] }
