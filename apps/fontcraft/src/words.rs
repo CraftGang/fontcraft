@@ -2,12 +2,12 @@
 //! see build.rs), joined with the rows the Fonts panel ships for its own words. A word without a
 //! row shows in English.
 
-use craft::font_manager::CATALOGS;
 use craft::i18n::I18n;
 use craft::ui::runtime::env::Label;
 use craft_font_library::Category;
 
 use crate::library::samples::RightToLeft;
+use crate::remote::CATALOGS;
 
 include!(concat!(env!("OUT_DIR"), "/craft_i18n.rs"));
 

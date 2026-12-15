@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use craft::behavior::{DisplayOrder, ItemSource};
 use craft::egui::{Id, Ui};
-use craft::font_manager::Tab;
 use craft::theme::variant::{Emphasis, Tone, Variant};
 use craft::ui::buttons::{Button, Link};
 use craft::ui::contract::{
@@ -38,6 +37,7 @@ use super::marks_ui::{self, FamilyMarks, Request};
 use super::{Action, DraggedFaces, Library, Place, Problem, Why};
 use crate::fonts::FontsView;
 use crate::prefs::{Layout, SAMPLE_SIZE};
+use crate::remote::Tab;
 use crate::words::LibraryWords;
 
 /// Fills the body with the library's notices and the place the sidebar picked.

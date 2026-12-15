@@ -15,12 +15,14 @@ in the same change.
 | `packaging/macos/dmg/background.svg` | FontCraft macOS DMG window background | The project owner (original artwork) | Original work for this repository, derived from the FontCraft app icon (`assets/app-icon/fontcraft.svg`, referenced through an SVG image element, not copied) | MIT OR Apache-2.0 |
 | `packaging/macos/dmg/background.tiff` | FontCraft macOS DMG window background (rendered) | The project owner (original artwork) | Rendered from `packaging/macos/dmg/background.svg` by `packaging/macos/dmg/generate.py`; 1x and 2x 16-colour palette TIFF with the free LittleCMS built-in sRGB profile | MIT OR Apache-2.0 |
 | `apps/fontcraft/src/sizes.json` | The app's size overrides for the theme's size sets | FontCraft contributors | This repository | MIT OR Apache-2.0 |
+| `apps/fontcraft/src/remote/samples.rs` (the Gujarati `gu` sample sentence) | craft-libs contributors; an original sentence written for this table and chosen by a native Gujarati speaker, not taken from another text | [storytold/craft-libs](https://github.com/storytold/craft-libs) `crates/font-manager/src/panel/samples.rs` at `39c5e95` | MIT OR Apache-2.0 |
 
 ## Test fixtures
 
 | Path | Title | Author | Source | License |
 |---|---|---|---|---|
 | `apps/fontcraft/src/library/testdata/SliderTest-Variable.ttf` | A minimal variable test font (ASCII letters and digits drawn as one box whose width follows the wght and wdth axes, three named instances) for the Variable tab's flow tests | FontCraft contributors | Generated for this repository | MIT OR Apache-2.0 |
+| `apps/fontcraft/src/remote/testdata/Tiny-glyf.woff2` | A tiny test font as WOFF2, the preview service's answer in the Fonts panel's preview tests | craft-libs contributors | [storytold/craft-libs](https://github.com/storytold/craft-libs) `crates/font-manager/tests/data/Tiny-glyf.woff2` at `39c5e95` | MIT OR Apache-2.0 |
 
 ## Downloaded at run time
 

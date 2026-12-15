@@ -5,7 +5,6 @@ use std::time::Instant;
 
 use craft::dialogs::service::{FilePanels, FileService};
 use craft::egui::{Context, Ui};
-use craft::font_manager::{FontsPanelWords, install_interface_fonts};
 use craft::host::{ThreadJobs, Wake};
 use craft::i18n::Direction;
 use craft::keymap::KeymapCommands;
@@ -27,6 +26,7 @@ use crate::library::{self, Library};
 use crate::look::SuiteLook;
 use crate::menus::Menus;
 use crate::prefs::{self, Prefs};
+use crate::remote::{FontsPanelWords, install_interface_fonts};
 use crate::words::{self, LibraryWords};
 
 /// craft-fonts' interface faces (build.rs); empty unless built with `CRAFT_FONTS_DIR`.
