@@ -653,9 +653,9 @@ fn half_disc(centre: Pos2, radius: f32, rtl: bool) -> Vec<Pos2> {
 }
 
 /// The radius of the ring stroked `width` wide so its outer edge is at `outer`, where the filled
-/// dot and the half disc end: a stroke is centred on its circle.
+/// dot and the half disc end: a circle's stroke is drawn outside its radius.
 fn ring_radius(outer: f32, width: f32) -> f32 {
-    (outer - width / 2.0).max(0.0)
+    (outer - width).max(0.0)
 }
 
 /// A group row's activation switch, drawn as a dot: an empty ring while off, a ring with its
@@ -918,7 +918,8 @@ mod tests {
     #[test]
     fn the_ring_reaches_the_edge_of_the_filled_dot_and_the_half_disc_stays_inside_it() {
         let (outer, width) = (7.0_f32, 1.5_f32);
-        let reach = ring_radius(outer, width) + width / 2.0;
+        // A circle's stroke spans its radius to the radius plus the width.
+        let reach = ring_radius(outer, width) + width;
         assert!((reach - outer).abs() < 1e-4, "an off ring is as large as an on dot");
         let centre = Pos2::new(10.0, 10.0);
         for rtl in [false, true] {
