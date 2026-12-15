@@ -16,8 +16,9 @@ use craft::font_manager::{Catalog, FaceInfo, Source};
 use craft::host::{Host, Section, Wake};
 use craft::i18n::Folder;
 use craft::i18n::matcher::Matcher;
-use craft::ui::contract::{Animate as _, NoValue, Outcome, Props as _, ShowContainer as _};
+use craft::ui::contract::{Animate as _, Gap, NoValue, Outcome, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::Prompt;
+use craft::ui::display::Divider;
 use craft::ui::fonts::{EmbeddedFace, I18nScripts, UiFonts};
 use craft::ui::layout_components::{Grid, Stack};
 use craft::ui::runtime::commands::{CommandSet as _, CommandState, Commands as _};
@@ -42,10 +43,16 @@ pub fn install_interface_fonts(ctx: &Context, language: &str, craft_faces: &[Emb
     UiFonts::new(&I18nScripts).languages(LANGUAGES).ui_language(language).craft_faces(craft_faces).install(ctx);
 }
 
-/// The filters column, whatever the list beside it shows; the list and toolbar take the rest.
-const PANES: [ColumnWidth; 2] = [ColumnWidth::Fixed(248.0), ColumnWidth::fill(1.0)];
-/// The panes of a panel less than [`WIDE_PANEL`] wide.
-const NARROW_PANES: [ColumnWidth; 2] = [ColumnWidth::Fixed(212.0), ColumnWidth::fill(1.0)];
+/// The width of the filters column, whatever the list beside it shows.
+const FILTERS: f32 = 248.0;
+/// The width of the filters column of a panel less than [`WIDE_PANEL`] wide.
+const NARROW_FILTERS: f32 = 212.0;
+
+/// The filters column `filters` wide, the line beside it in the room of the row gap that used to part them, and the
+/// list and toolbar in the rest, for a grid with no gaps.
+fn panes(filters: f32, gap: f32) -> [ColumnWidth; 3] {
+    [ColumnWidth::Fixed(filters), ColumnWidth::Fixed(gap), ColumnWidth::fill(1.0)]
+}
 const WIDE_PANEL: f32 = 860.0;
 
 /// Preview downloads: at most this much per file, and this many faces in a session.
@@ -984,7 +991,7 @@ impl<'a> FontsPanelView<'a> {
         let search = ui.scope_id().with("search");
         let folder = env.folder();
         let wake = panel.jobs.waker();
-        let panes = if ui.available_width() < WIDE_PANEL { &NARROW_PANES } else { &PANES };
+        let panes = panes(if ui.available_width() < WIDE_PANEL { NARROW_FILTERS } else { FILTERS }, env.tokens.space.gap.row);
         let mut begun = false;
         let mut shown = Stack::new().fill().label(words.panel.clone()).command_scope(FontsCommand::SCOPE).show(ui, |ui, root| {
             if !std::mem::replace(&mut begun, true) {
@@ -995,8 +1002,10 @@ impl<'a> FontsPanelView<'a> {
             }
             root.publish(FontsCommand::Find, CommandState::new());
             panel.top_bar(ui, &browse, texts.format, search);
-            let shown = Grid::new(panes).fill().show(ui, |ui, _| {
+            let shown = Grid::of_columns(panes.to_vec()).gap(Gap::None).fill().show(ui, |ui, _| {
                 panel.filters(ui, &texts);
+                // A line down the body sets the filters apart from the list, as in the library.
+                Divider::vertical().show(ui);
                 panel.main(ui, &texts, &folder, host.as_ref())
             });
             shown.inner.flatten()

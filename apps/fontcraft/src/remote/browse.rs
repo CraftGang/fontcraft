@@ -14,9 +14,9 @@ use craft::theme::variant::{Emphasis, Tone};
 use craft::ui::buttons::{Button, Link};
 use craft::ui::choice::{Checkbox, Radio, RadioGroup};
 use craft::ui::contract::{
-    Access, ActivateOn, Bind, Collection, CollectionEvent, CollectionProps, CollectionResponse, Common, Component, ContainerProps, Cx, Entry,
-    ItemOutput, MeasureCx, Name, NoValue, Outcome, PartsCx, Props as _, Role, Scroll, SelectMode, Show as _, ShowCollection as _, ShowContainer as _,
-    Sizing, clicked,
+    Access, ActivateOn, Bind, Collection, CollectionEvent, CollectionProps, CollectionResponse, Common, Component, ContainerProps, Cx, Entry, Gap,
+    ItemOutput, MeasureCx, Name, NoValue, Outcome, Pad, PartsCx, Props as _, Role, Scroll, SelectMode, Show as _, ShowCollection as _,
+    ShowContainer as _, Sizing, clicked,
 };
 use craft::ui::display::{Badge, Progress, Shade, Spinner, Text};
 use craft::ui::form::{SliderField, SliderFieldLayout};
@@ -26,7 +26,7 @@ use craft::ui::notices::{Notice, NoticeAction, NoticeLayout};
 use craft::ui::pickers::Select;
 use craft::ui::primitives::TextRun;
 use craft::ui::runtime::env::{Env, Label, UnitKind};
-use craft::ui::sections::Section;
+use craft::ui::sections::{HeaderStrength, Section};
 use craft::ui::style::{ComponentStyle, Ink, RuleKind, Stateful, StyleCx, TextLook, TypeRole, Variant};
 use craft::ui::tabs::{DialogTabLook, Tab as TabItem, TabStrip};
 use craft::ui::text::TextField;
@@ -204,13 +204,20 @@ impl FontsPanel {
 
     pub(crate) fn filters(&mut self, ui: &mut Ui, texts: &Texts<'_>) {
         let browse = texts.browse;
-        Stack::new().fill().scroll(Scroll::vertical()).label(browse.filters.clone()).show(ui, |ui, _| {
+        // Padded, headed and with overlined sections, as the library's filter column is.
+        Stack::new().fill().pad(Pad::Regular).scroll(Scroll::vertical()).label(browse.filters.clone()).show(ui, |ui, _| {
+            Row::new().show(ui, |ui, _| {
+                Text::new(browse.filters.clone()).role(TypeRole::BodyStrong).show(ui);
+                if self.tab == Tab::Catalogue && clicked(&Link::new(browse.clear_filters.clone()).enabled(self.filtered()).show(ui)) {
+                    self.clear_filters();
+                }
+            });
             match self.tab {
                 Tab::Catalogue => self.catalogue_filters(ui, texts),
                 Tab::Installed => self.installed_filters(ui, texts),
             }
             if self.downloads_switch {
-                Section::fixed(browse.downloads.clone()).id_salt("downloads").show(ui, |ui, _| {
+                Section::fixed(browse.downloads.clone()).strength(HeaderStrength::Overline).id_salt("downloads").show(ui, |ui, _| {
                     let mut allowed = self.allowed();
                     let before = allowed;
                     Checkbox::new(Bind::bound(&mut allowed)).label(browse.allow_downloads.clone()).show(ui);
@@ -221,7 +228,7 @@ impl FontsPanel {
                 });
             }
             if self.installer.available_to_all_supported() {
-                Section::fixed(browse.system_fonts.clone()).id_salt("system-fonts").show(ui, |ui, _| {
+                Section::fixed(browse.system_fonts.clone()).strength(HeaderStrength::Overline).id_salt("system-fonts").show(ui, |ui, _| {
                     let mut on = self.craft_apps_only;
                     Checkbox::new(Bind::bound(&mut on)).label(browse.craft_apps_only.clone()).show(ui);
                     if on != self.craft_apps_only {
@@ -247,11 +254,11 @@ impl FontsPanel {
                 .enumerate()
                 .filter_map(|(n, c)| Some((Some(*c), panel.category(*c)?.clone(), self.category_counts.get(n + 1).copied().unwrap_or(0)))),
         );
-        Section::fixed(browse.category.clone()).id_salt("category").show(ui, |ui, _| {
+        Section::fixed(browse.category.clone()).strength(HeaderStrength::Overline).id_salt("category").show(ui, |ui, _| {
             radio_column(ui, browse.category.clone(), texts.format, &mut self.query.category, &rows);
         });
 
-        Section::fixed(browse.language.clone()).id_salt("language").show(ui, |ui, _| {
+        Section::fixed(browse.language.clone()).strength(HeaderStrength::Overline).id_salt("language").show(ui, |ui, _| {
             TextField::search(browse.find_language.clone(), Bind::bound(&mut self.language_text))
                 .placeholder(browse.language_placeholder.clone())
                 .show(ui);
@@ -289,14 +296,14 @@ impl FontsPanel {
 
         let mut entries = vec![Entry::new(None, browse.any_script.clone())];
         entries.extend(scripts.iter().filter_map(|&i| index.scripts().get(i)).map(|s| Entry::new(Some(s.id.clone()), s.name.clone())));
-        Section::fixed(browse.script.clone()).id_salt("script").show(ui, |ui, _| {
+        Section::fixed(browse.script.clone()).strength(HeaderStrength::Overline).id_salt("script").show(ui, |ui, _| {
             Select::new(browse.script.clone(), Bind::bound(&mut self.query.script), &entries).show(ui);
         });
 
         if index.sources().len() > 1 {
             let mut entries = vec![Entry::new(None, browse.all_sources.clone())];
             entries.extend(index.sources().iter().map(|s| Entry::new(Some(s.id.clone()), s.name.clone())));
-            Section::fixed(browse.source.clone()).id_salt("source").show(ui, |ui, _| {
+            Section::fixed(browse.source.clone()).strength(HeaderStrength::Overline).id_salt("source").show(ui, |ui, _| {
                 Select::new(browse.source.clone(), Bind::bound(&mut self.source), &entries).show(ui);
             });
         }
@@ -306,18 +313,18 @@ impl FontsPanel {
             (ShowFilter::Installed, browse.installed.clone(), self.show_counts[1]),
             (ShowFilter::NotInstalled, browse.not_installed.clone(), self.show_counts[2]),
         ];
-        Section::fixed(browse.show.clone()).id_salt("show").show(ui, |ui, _| {
+        Section::fixed(browse.show.clone()).strength(HeaderStrength::Overline).id_salt("show").show(ui, |ui, _| {
             radio_column(ui, browse.show.clone(), texts.format, &mut self.show, &rows);
         });
+    }
 
-        let filtered = self.query.category.is_some()
+    /// Whether a catalogue filter narrows the list.
+    fn filtered(&self) -> bool {
+        self.query.category.is_some()
             || self.query.language.is_some()
             || self.query.script.is_some()
             || self.show != ShowFilter::All
-            || self.source.is_some();
-        if filtered && clicked(&Link::new(browse.clear_filters.clone()).show(ui)) {
-            self.clear_filters();
-        }
+            || self.source.is_some()
     }
 
     fn clear_filters(&mut self) {
@@ -336,7 +343,7 @@ impl FontsPanel {
             (Origin::Store, texts.panel.font_store.clone(), store),
             (Origin::System, texts.panel.system.clone(), self.installed.len() - store),
         ];
-        Section::fixed(browse.source.clone()).id_salt("origin").show(ui, |ui, _| {
+        Section::fixed(browse.source.clone()).strength(HeaderStrength::Overline).id_salt("origin").show(ui, |ui, _| {
             radio_column(ui, browse.source.clone(), texts.format, &mut self.origin, &rows);
             Text::new(browse.installed_note.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
         });
@@ -630,15 +637,32 @@ fn radio_column<T: Clone + PartialEq + Send + Sync + 'static>(
     current: &mut T,
     rows: &[(T, Label, usize)],
 ) {
+    // As the library's filter rows stand: a control high with no gap between them, the count at the row's end.
     RadioGroup::new(label, Bind::bound(current)).show(ui, |ui, _| {
-        Stack::new().show(ui, |ui, _| {
+        Stack::new().gap(Gap::None).show(ui, |ui, _| {
             for (value, name, count) in rows {
                 let count = format.integer(*count as u64);
-                Row::new().show(ui, |ui, _| {
-                    Radio::new(value.clone()).label(name.clone()).description(count.clone()).show(ui);
+                Row::new().fill_width().gap(Gap::None).show(ui, |ui, _| {
+                    named_in_room(ui, |ui| {
+                        Radio::new(value.clone()).label(name.clone()).description(count.clone()).tooltip(name.clone()).show(ui);
+                    });
                     Text::new(count.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
                 });
             }
         });
     });
 }
+
+/// Shows a row's named control in the room its count leaves, so a long name is cut there (whole in the control's
+/// tooltip) and never reaches the count.
+fn named_in_room(ui: &mut Ui, control: impl FnOnce(&mut Ui)) {
+    let line = Env::of(ui).tokens.typography.get(TypeRole::Caption).line_height;
+    let room = (ui.available_width() - line * COUNT_ROOM).max(0.0);
+    ui.allocate_ui(Vec2::new(room, 0.0), |ui| {
+        ui.set_min_width(room);
+        control(ui);
+    });
+}
+
+/// The room a count takes at a row's end, in lines of caption text.
+const COUNT_ROOM: f32 = 2.5;
