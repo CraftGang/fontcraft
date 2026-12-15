@@ -9,7 +9,7 @@ pub fn name_of(c: char) -> Option<String> {
     }
     // The crate builds no names for the Tangut ranges, so they are derived here.
     let code = u32::from(c);
-    if matches!(code, 0x17000..=0x187F7 | 0x18D00..=0x18D08) {
+    if matches!(code, 0x17000..=0x187FF | 0x18D00..=0x18D1E) {
         return Some(format!("TANGUT IDEOGRAPH-{code:X}"));
     }
     None
@@ -38,7 +38,8 @@ mod tests {
         assert_eq!(name_of('中').as_deref(), Some("CJK UNIFIED IDEOGRAPH-4E2D"));
         assert_eq!(name_of('한').as_deref(), Some("HANGUL SYLLABLE HAN"));
         assert_eq!(name_of('\u{17000}').as_deref(), Some("TANGUT IDEOGRAPH-17000"));
-        assert_eq!(name_of('\u{187F7}').as_deref(), Some("TANGUT IDEOGRAPH-187F7"));
+        assert_eq!(name_of('\u{187FF}').as_deref(), Some("TANGUT IDEOGRAPH-187FF"));
+        assert_eq!(name_of('\u{18D1E}').as_deref(), Some("TANGUT IDEOGRAPH-18D1E"));
         assert_eq!(name_of('\u{18D00}').as_deref(), Some("TANGUT IDEOGRAPH-18D00"));
         assert_eq!(name_of('\u{0}'), None);
         assert_eq!(name_of('\u{E000}'), None);
