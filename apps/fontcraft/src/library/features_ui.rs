@@ -542,11 +542,15 @@ mod tests {
     }
 
     #[test]
-    fn the_union_lists_each_feature_once() {
-        let (a, b) = (facts_with(&[b"smcp", b"liga"]), facts_with(&[b"liga", b"onum"]));
-        let tags: Vec<Tag> = union([(FaceId(1), &a), (FaceId(2), &b)]).iter().map(|entry| entry.tag).collect();
-        assert_eq!(tags.len(), 3);
-        assert!(tags.contains(b"smcp") && tags.contains(b"onum") && tags.contains(b"liga"));
+    fn the_union_lists_each_feature_once_with_the_first_face_s_sample() {
+        // The two faces with liga are apart, so the faces' lists alone don't put its entries side by side.
+        let (a, b, c) = (facts_with(&[b"liga"]), facts_with(&[b"smcp"]), facts_with(&[b"liga"]));
+        let union = union([(FaceId(1), &a), (FaceId(2), &b), (FaceId(3), &c)]);
+        let tags: Vec<Tag> = union.iter().map(|entry| entry.tag).collect();
+        assert_eq!(tags.len(), 2, "each feature is listed once: {tags:?}");
+        assert!(tags.contains(b"smcp") && tags.contains(b"liga"));
+        let liga = union.iter().find(|entry| &entry.tag == b"liga").expect("liga is listed");
+        assert_eq!(liga.sample.as_ref().map(|(_, face)| *face), Some(FaceId(1)), "the sample is the first face's");
     }
 
     #[test]

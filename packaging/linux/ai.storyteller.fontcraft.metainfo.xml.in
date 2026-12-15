@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata (software centres, Flathub). Template: package.sh and the Flatpak
+     manifest substitute @VERSION@ and @DATE@ from Cargo.toml and the build date. -->
+<component type="desktop-application">
+  <id>ai.storyteller.fontcraft</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>FontCraft</name>
+  <summary>Browse, install and activate fonts</summary>
+  <developer id="ai.storyteller">
+    <name>Learning Machines LLC</name>
+  </developer>
+  <description>
+    <p>
+      FontCraft lists the fonts on your system, previews them, and installs fonts from the
+      Google Fonts and Noto collections. Activate a font for your apps when you need it and
+      deactivate it when you do not.
+    </p>
+  </description>
+  <launchable type="desktop-id">ai.storyteller.fontcraft.desktop</launchable>
+  <icon type="stock">ai.storyteller.fontcraft</icon>
+  <!-- Only url types known to appstream 0.15 (Ubuntu 22.04, where CI validates): no vcs-browser. -->
+  <url type="homepage">https://github.com/storytold/fontcraft</url>
+  <url type="bugtracker">https://github.com/storytold/fontcraft/issues</url>
+  <url type="help">https://github.com/storytold/fontcraft</url>
+  <url type="contact">https://discord.gg/artcraft</url>
+  <categories>
+    <category>Graphics</category>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>font</keyword>
+    <keyword>typeface</keyword>
+    <keyword>install</keyword>
+  </keywords>
+  <requires>
+    <display_length compare="ge">760</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>tablet</control>
+  </supports>
+  <provides>
+    <binary>fontcraft</binary>
+    <mediatype>font/ttf</mediatype>
+    <mediatype>font/otf</mediatype>
+    <mediatype>font/collection</mediatype>
+    <mediatype>font/woff</mediatype>
+    <mediatype>font/woff2</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

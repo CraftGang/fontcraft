@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FontCraft MSI (WiX Toolset v5: `dotnet tool install -g wix`). Built by package.ps1:
+
+    wix build fontcraft.wxs installer-ui.wxs -arch x64 -d Version=1.2.3 -d BinDir=... -d IconPath=... -o out.msi
+
+  Per-machine install into Program Files, a Start Menu shortcut, a desktop shortcut (on by default,
+  optional, and an update keeps it only if it is still there) and an App Paths entry. The installer
+  writes no fonts and no file associations: FontCraft installs fonts for the signed-in user (the
+  per-user fonts folder and HKCU) while it runs.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="FontCraft"
+      Manufacturer="Learning Machines LLC"
+      Version="$(var.Version)"
+      UpgradeCode="EE9B1957-F3F1-49DB-AAE1-752517A488F8"
+      Scope="perMachine"
+      Compressed="yes"
+      Language="1033">
+    <SummaryInformation Description="FontCraft font manager" Manufacturer="Learning Machines LLC" />
+    <!-- HKLM registrations must never point into a per-user installation. Allow removal
+         of an existing installation even if an older MSI let it install per-user. -->
+    <Launch Condition="ALLUSERS = 1 OR (Installed AND REMOVE = &quot;ALL&quot;)"
+        Message="FontCraft must be installed for all users. Run setup with administrator privileges and ALLUSERS=1; per-user installation is not supported." />
+    <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other
+         (MSI versions are numeric, so 1.2.3-rc.1 and 1.2.3-rc.2 are both 1.2.3). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+        DowngradeErrorMessage="A newer version of FontCraft is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Windows Installer requires an Icon id ending in .ico or .exe, or advertised shortcuts and
+         Add/Remove Programs show a blank icon. -->
+    <Icon Id="FontcraftIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="FontcraftIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/storytold/fontcraft" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/storytold/fontcraft/releases" />
+    <Property Id="ARPHELPLINK" Value="https://discord.gg/artcraft" />
+    <!-- Desktop shortcut: on by default for a first install, a checkbox in the full-UI
+         welcome dialog, and INSTALLDESKTOPSHORTCUT=0 on the msiexec command line for unattended
+         installs. Secure, so the choice made in the (unelevated) UI reaches the elevated install.
+         An update keeps the shortcut only if it is still on the desktop: the launcher
+         updates with /passive and no properties, so deleting the shortcut is the only way its
+         users can say no. A value given on the command line wins. -->
+    <Property Id="INSTALLDESKTOPSHORTCUT" Secure="yes" />
+    <Property Id="EXISTINGDESKTOPSHORTCUT">
+      <DirectorySearch Id="DesktopSearch" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Name="FontCraft.lnk" />
+      </DirectorySearch>
+    </Property>
+    <SetProperty Id="INSTALLDESKTOPSHORTCUT" Value="1" After="AppSearch" Sequence="first"
+        Condition="NOT INSTALLDESKTOPSHORTCUT AND (NOT WIX_UPGRADE_DETECTED OR EXISTINGDESKTOPSHORTCUT)" />
+    <UIRef Id="FontcraftInstallerUI" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="FontCraft" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Main" Title="FontCraft" Level="1">
+      <ComponentGroupRef Id="FontcraftFiles" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="FontcraftFiles" Directory="INSTALLFOLDER">
+      <Component Id="FontcraftApp" Guid="EF83B8F0-72E8-48A7-9147-0CA98115EC59">
+        <File Id="FontcraftExe" Source="$(var.BinDir)\fontcraft.exe" KeyPath="yes" />
+        <!-- App Paths lets Win+R and the shell start fontcraft.exe by name. -->
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\fontcraft.exe" Value="[#FontcraftExe]" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\fontcraft.exe" Name="FriendlyAppName" Value="FontCraft" Type="string" />
+      </Component>
+
+      <!-- Shortcuts are plain links to fontcraft.exe, not advertised MSI shortcuts: advertised
+           ones point at a Windows Installer descriptor rather than the program. Each has its own
+           component with an HKLM key path, so Windows Installer removes it on uninstall; in this
+           per-machine package both folders are the all-users ones. -->
+      <Component Id="FontcraftStartMenuShortcut" Directory="ProgramMenuFolder" Guid="78C0580F-9F27-4C5B-964A-4BCD4015D572">
+        <Shortcut Id="StartMenuShortcut" Name="FontCraft" Description="FontCraft font manager"
+            Target="[#FontcraftExe]" WorkingDirectory="INSTALLFOLDER" Icon="FontcraftIcon.ico" IconIndex="0" />
+        <RegistryValue Root="HKLM" Key="Software\FontCraft\Shortcuts" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <Component Id="FontcraftDesktopShortcut" Directory="DesktopFolder" Guid="C69B72DE-BD91-4BF5-BE7F-DC15372C65C5"
+          Condition="INSTALLDESKTOPSHORTCUT = 1">
+        <Shortcut Id="DesktopShortcut" Name="FontCraft" Description="FontCraft font manager"
+            Target="[#FontcraftExe]" WorkingDirectory="INSTALLFOLDER" Icon="FontcraftIcon.ico" IconIndex="0" />
+        <RegistryValue Root="HKLM" Key="Software\FontCraft\Shortcuts" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <!-- The project licences travel with the binary. -->
+      <Component Id="FontcraftMitLicense">
+        <File Id="FontcraftMitLicenseFile" Source="$(var.BinDir)\LICENSE-MIT" KeyPath="yes" />
+      </Component>
+      <Component Id="FontcraftApacheLicense">
+        <File Id="FontcraftApacheLicenseFile" Source="$(var.BinDir)\LICENSE-APACHE" KeyPath="yes" />
+      </Component>
+      <Component Id="FontcraftNotice">
+        <File Id="FontcraftNoticeFile" Source="$(var.BinDir)\NOTICE" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

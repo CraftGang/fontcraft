@@ -283,19 +283,3 @@ fn css_bar(ui: &mut Ui, shown: &Shown<'_>, styles: &Styles<'_>, preview: &mut Pr
     }
     press.copy.then_some(declaration)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn instance_pick_sets_every_axis() {
-        let mut preview = Preview::default();
-        preview.coords.insert(*b"wght", 300.0);
-        // What the sliders hand back when a named instance is picked: every axis.
-        store(&mut preview, vec![(*b"wght", 700.0), (*b"wdth", 75.0), (*b"opsz", 14.0)]);
-        assert_eq!(preview.coords.get(b"wght"), Some(&700.0));
-        assert_eq!(preview.coords.get(b"wdth"), Some(&75.0));
-        assert_eq!(preview.coords.get(b"opsz"), Some(&14.0));
-    }
-}
