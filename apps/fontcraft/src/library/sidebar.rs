@@ -652,6 +652,12 @@ fn half_disc(centre: Pos2, radius: f32, rtl: bool) -> Vec<Pos2> {
         .collect()
 }
 
+/// The radius of the ring stroked `width` wide so its outer edge is at `outer`, where the filled
+/// dot and the half disc end: a stroke is centred on its circle.
+fn ring_radius(outer: f32, width: f32) -> f32 {
+    (outer - width / 2.0).max(0.0)
+}
+
 /// A group row's activation switch, drawn as a dot: an empty ring while off, a ring with its
 /// start half filled while mixed, a filled dot while on, and a filled dot in a dark tone while its
 /// fonts are all installed on the system, which activation can't change. A click turns it off
@@ -749,7 +755,7 @@ impl Component for ActivationDot {
         };
         let centre = cx.rect.center();
         let outer = style.side * DOT_SHARE;
-        let ring = PaintShape::Circle(centre, (outer - style.ring).max(0.0));
+        let ring = PaintShape::Circle(centre, ring_radius(outer, style.ring));
         let draw = ui.draw();
         match (self.installed, cx.mixed, cx.value().copied().unwrap_or(false)) {
             // Installed on the system: a filled dot in a dark tone of the on colour.
@@ -907,5 +913,18 @@ mod tests {
         let rows = entries(library, &Counts { attention: 2, ..Counts::default() }, &words);
         assert!(has(&rows, View::NeedsAttention));
         assert!(!has(&rows, View::Active) && !has(&rows, View::Inactive));
+    }
+
+    #[test]
+    fn the_ring_reaches_the_edge_of_the_filled_dot_and_the_half_disc_stays_inside_it() {
+        let (outer, width) = (7.0_f32, 1.5_f32);
+        let reach = ring_radius(outer, width) + width / 2.0;
+        assert!((reach - outer).abs() < 1e-4, "an off ring is as large as an on dot");
+        let centre = Pos2::new(10.0, 10.0);
+        for rtl in [false, true] {
+            for point in half_disc(centre, outer, rtl) {
+                assert!(point.distance(centre) <= reach + 1e-3, "the filled half lies within the ring's outer edge");
+            }
+        }
     }
 }
