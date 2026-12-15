@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=FontCraft
+GenericName=Font Manager
+Comment=Browse, install and activate fonts
+Exec=fontcraft %U
+TryExec=fontcraft
+Icon=ai.storyteller.fontcraft
+Terminal=false
+StartupNotify=true
+StartupWMClass=ai.storyteller.fontcraft
+Categories=Graphics;Utility;
+Keywords=font;fonts;typeface;install;activate;ttf;otf;woff;
+MimeType=font/ttf;font/otf;font/collection;font/woff;font/woff2;

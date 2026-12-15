@@ -1,0 +1,48 @@
+name: CI
+
+# Quality gates for every push to main and every pull request, through the suite's shared gate
+# workflow in craft-common-actions: the checks listed under "Checks" in AGENTS.md.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a PR branch cancels its older run; every push to main runs to the end.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    # Tracks @main so suite-wide CI fixes reach every app without a PR in each repository.
+    uses: storytold/craft-common-actions/.github/workflows/gate.yml@main
+    with:
+      craft-fonts-ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+      timeout-minutes: 90
+      packages: >-
+        pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev
+        libxrandr-dev libxi-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers
+      # No test runner beyond `cargo test`, so nextest is not installed.
+      tools: ""
+      targets: ""
+      # craft-design-lint comes from craft-libs at the rev Cargo.toml pins. The binary is cached
+      # per Cargo.toml hash, so the install runs again only when Cargo.toml changes.
+      cache-paths: ~/.cargo/bin/craft-design-lint
+      cache-key: craft-design-lint
+      cache-key-files: Cargo.toml
+      setup-command: |
+        if [ ! -x "$HOME/.cargo/bin/craft-design-lint" ]; then
+          rev=$(grep -m1 -o 'rev = "[0-9a-f]*"' Cargo.toml | cut -d'"' -f2)
+          cargo install --locked --git https://github.com/storytold/craft-libs --rev "$rev" craft-design-lint
+        fi
+      # The lint leg runs beside the test leg and skips setup-command.
+      lint-command: |
+        cargo fmt --check
+        cargo clippy --workspace --all-targets -- -D warnings
+      command: |
+        cargo test --workspace
+        craft-design-lint check-clippy && craft-design-lint check --summary
