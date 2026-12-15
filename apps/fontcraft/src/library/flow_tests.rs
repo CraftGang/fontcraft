@@ -3179,6 +3179,56 @@ fn replace_set_to_never_ask_leaves_a_same_named_file_in_a_dropped_on_library_fol
 }
 
 #[test]
+fn replace_set_to_never_ask_keeps_both_when_the_file_in_the_import_folder_is_a_different_font_of_the_same_name() {
+    let (fonts, ledger, incoming) = (temp_folder("import-name"), temp_folder("import-name-ledger"), temp_folder("import-name-from"));
+    let prefs = settings();
+    prefs.lock().update(|prefs| {
+        prefs.library.standard_folder = Some(fonts.0.clone());
+        prefs.import.in_library_silent = true;
+        prefs.import.in_library = crate::prefs::InLibrary::Replace;
+    });
+    let mine = fonts.0.join("Regular.ttf");
+    std::fs::write(&mine, EGUI_ICONS).expect("the user's font is written");
+    let (mut fx, shared) = open_library_with(&fonts, &ledger, &Arc::new(Fake::default()), Vec::new(), prefs);
+    let other: &[u8] = include_bytes!("testdata/SliderTest-Variable.ttf");
+    let dropped = incoming.0.join("Regular.ttf");
+    std::fs::write(&dropped, other).expect("another font is written");
+    shared.borrow_mut().as_mut().expect("open").ask(Action::Import { paths: vec![dropped], mark: None });
+    let numbered = fonts.0.join("Regular 2.ttf");
+    settle_library_until(&mut fx, &shared, |library| library.snapshot.files.iter().any(|file| file.key.path == numbered));
+    assert_eq!(std::fs::read(&mine).ok().as_deref(), Some(EGUI_ICONS), "the other font's file is not written over");
+    assert_eq!(std::fs::read(&numbered).ok().as_deref(), Some(other), "the new font is kept under a numbered name");
+}
+
+#[test]
+fn replace_set_to_never_ask_still_replaces_in_the_import_folder_when_another_font_of_the_batch_is_elsewhere() {
+    let (fonts, ledger, incoming) = (temp_folder("import-mixed"), temp_folder("import-mixed-ledger"), temp_folder("import-mixed-from"));
+    let import_folder = fonts.0.join("Std");
+    std::fs::create_dir_all(&import_folder).expect("the import folder is made");
+    let prefs = settings();
+    prefs.lock().update(|prefs| {
+        prefs.library.standard_folder = Some(import_folder.clone());
+        prefs.import.in_library_silent = true;
+        prefs.import.in_library = crate::prefs::InLibrary::Replace;
+    });
+    let old = import_folder.join("Hack-Regular.ttf");
+    std::fs::write(&old, HACK_REGULAR).expect("the old copy is written");
+    let (mut fx, shared) = open_library_with(&fonts, &ledger, &Arc::new(Fake::default()), Vec::new(), prefs);
+    let changed = edited(HACK_REGULAR);
+    let (hack, ubuntu) = (incoming.0.join("Hack-Regular.ttf"), incoming.0.join("Ubuntu-Light.ttf"));
+    std::fs::write(&hack, &changed).expect("a changed copy is written");
+    std::fs::write(&ubuntu, UBUNTU_LIGHT).expect("a font is written");
+    shared.borrow_mut().as_mut().expect("open").ask(Action::Import { paths: vec![hack, ubuntu], mark: None });
+    let started = Instant::now();
+    while std::fs::read(&old).ok().as_deref() != Some(changed.as_slice()) && started.elapsed() < READ_WAIT {
+        std::thread::sleep(Duration::from_millis(50));
+        fx.settle();
+    }
+    assert!(std::fs::read(&old).ok().as_deref() == Some(changed.as_slice()), "the file in the import folder is replaced: {:?}", seen(&fx));
+    assert!(!import_folder.join("Ubuntu-Light.ttf").exists(), "the font that is elsewhere is not copied");
+}
+
+#[test]
 fn a_drop_on_a_folder_that_is_gone_says_so_and_does_not_make_it_again() {
     let (fonts, ledger, incoming) = (temp_folder("import-gone"), temp_folder("import-gone-ledger"), temp_folder("import-gone-from"));
     let (mut fx, shared) = open_library_with(&fonts, &ledger, &Arc::new(Fake::default()), Vec::new(), settings());

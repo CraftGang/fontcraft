@@ -106,6 +106,17 @@ struct Clash {
     existing_faces: Vec<FaceId>,
     /// The library reads the font from the very file being imported.
     same_place: bool,
+    /// `existing` is the same font: a copy, or the same PostScript name (an older or newer
+    /// version). False for a file that only shares its name with the incoming one.
+    same_font: bool,
+}
+
+impl Clash {
+    /// Whether Replace may write over `existing`: a file of the same font, inside the import
+    /// folder.
+    fn replaceable(&self, import_folder: Option<&Path>) -> bool {
+        !self.same_place && self.same_font && import_folder.is_some_and(|folder| self.existing.starts_with(folder))
+    }
 }
 
 /// A batch after its files were read.
@@ -123,11 +134,11 @@ struct Plan {
 }
 
 impl Plan {
-    /// Replace is offered only when every font already there elsewhere is in the import folder:
-    /// the import never writes over a file outside it, whatever folder the fonts are dropped on.
+    /// Replace is offered when some font already there elsewhere can be replaced: it is the same
+    /// font, in the import folder. The import never writes over a file outside that folder,
+    /// whatever folder the fonts are dropped on, nor over a different font of the same name.
     fn can_replace(&self) -> bool {
-        let Some(import_folder) = &self.import_folder else { return false };
-        self.clashes.iter().filter(|clash| !clash.same_place).all(|clash| clash.existing.starts_with(import_folder))
+        self.clashes.iter().any(|clash| clash.replaceable(self.import_folder.as_deref()))
     }
 }
 
@@ -371,12 +382,14 @@ fn plan(snapshot: &Snapshot, batch: Batch, folder: PathBuf, import_folder: Optio
         };
         let incoming = Incoming { faces: entry.faces.iter().map(|face| face.id).collect(), src, sub };
         if let Some((existing, existing_faces)) = read_from(snapshot, &incoming.src) {
-            plan.clashes.push(Clash { incoming, existing, existing_faces, same_place: true });
+            plan.clashes.push(Clash { incoming, existing, existing_faces, same_place: true, same_font: true });
             continue;
         }
         let target = incoming.src.file_name().map(|name| plan.folder.join(&incoming.sub).join(name));
         match existing(snapshot, &entry.faces, &plan.folder, target.as_deref()) {
-            Some((existing, existing_faces)) => plan.clashes.push(Clash { incoming, existing, existing_faces, same_place: false }),
+            Some((existing, existing_faces, same_font)) => {
+                plan.clashes.push(Clash { incoming, existing, existing_faces, same_place: false, same_font })
+            }
             None => plan.fresh.push(incoming),
         }
     }
@@ -392,8 +405,10 @@ fn read_from(snapshot: &Snapshot, src: &Path) -> Option<(PathBuf, Vec<FaceId>)> 
 
 /// The file the library already has of `faces`, and its matching faces: a copy of the same face
 /// (the library's identity by content), a face of the same PostScript name and version, or the
-/// file `target` of the same name in the target folder. A copy in `folder` comes first.
-fn existing(snapshot: &Snapshot, faces: &[ScannedFace], folder: &Path, target: Option<&Path>) -> Option<(PathBuf, Vec<FaceId>)> {
+/// file `target` of the same name in the target folder. A copy in `folder` comes first. The flag
+/// says whether the file is the same font; a file found by its name only is, when it has a face
+/// of a PostScript name of `faces` (another version), else it is a different font.
+fn existing(snapshot: &Snapshot, faces: &[ScannedFace], folder: &Path, target: Option<&Path>) -> Option<(PathBuf, Vec<FaceId>, bool)> {
     let mut found: Vec<(&Path, FaceId)> = Vec::new();
     for face in faces {
         if let Some(record) = snapshot.face(face.id) {
@@ -411,13 +426,19 @@ fn existing(snapshot: &Snapshot, faces: &[ScannedFace], folder: &Path, target: O
         Some((path, _)) => path.to_path_buf(),
         None => {
             let target = target.filter(|target| target.exists())?;
-            let faces = snapshot.files.iter().find(|file| file.key.path == target).map(|file| file.faces.iter().map(|face| face.id).collect());
-            return Some((target.to_path_buf(), faces.unwrap_or_default()));
+            let ids = snapshot.files.iter().find(|file| file.key.path == target).map(|file| file.faces.iter().map(|face| face.id).collect());
+            let same_font = read_file(target).is_some_and(|entry| {
+                entry
+                    .faces
+                    .iter()
+                    .any(|other| other.postscript_name.is_some() && faces.iter().any(|face| face.postscript_name == other.postscript_name))
+            });
+            return Some((target.to_path_buf(), ids.unwrap_or_default(), same_font));
         }
     };
     let mut ids: Vec<FaceId> = found.iter().filter(|(at, _)| *at == path).map(|(_, id)| *id).collect();
     ids.dedup();
-    Some((path, ids))
+    Some((path, ids, true))
 }
 
 /// Copies the new files into the plan's folder and does `answer` with the clashes.
@@ -428,7 +449,7 @@ fn carry_out(plan: Plan, answer: Answer) -> Report {
         report.missing = true;
         return report;
     }
-    let can_replace = plan.can_replace();
+    let import_folder = plan.import_folder.clone();
     let keep = |report: &mut Report, incoming: Incoming| {
         let into = folder.join(&incoming.sub);
         match std::fs::create_dir_all(&into)
@@ -462,7 +483,10 @@ fn carry_out(plan: Plan, answer: Answer) -> Report {
             InLibrary::Skip => report.skipped += 1,
             InLibrary::Duplicate => keep(&mut report, clash.incoming),
             InLibrary::UseExisting => use_existing(&mut report, clash),
-            InLibrary::Replace if !can_replace || same_file(&clash.incoming.src, &clash.existing) => use_existing(&mut report, clash),
+            InLibrary::Replace if !clash.same_font => keep(&mut report, clash.incoming),
+            InLibrary::Replace if !clash.replaceable(import_folder.as_deref()) || same_file(&clash.incoming.src, &clash.existing) => {
+                use_existing(&mut report, clash);
+            }
             InLibrary::Replace => match copy_file(&clash.incoming.src, &clash.existing) {
                 Ok(()) => {
                     report.copied += 1;
