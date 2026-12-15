@@ -895,6 +895,27 @@ fn compare_in_a_family_s_menu_turns_compare_mode_on_with_that_family() {
     assert_eq!(library.compare.members().iter().map(|m| &m.family).collect::<Vec<_>>(), [&hack], "with the family the menu was on");
 }
 
+/// The centre of the glyph grid's first cell, once the grid has stopped moving: the face's
+/// characters arrive from a background thread and the details pane lays out again as it fills.
+fn steady_glyph_cell(fx: &mut Fixture) -> craft::egui::Pos2 {
+    settle_until(fx, |fx| fx.by_label("!, U+0021").is_some());
+    let centre = |fx: &Fixture| {
+        let cell = fx.by_label("!, U+0021").expect("the grid lists the face's characters by name and code point");
+        fx.visible(&cell).expect("the grid's first row is in view").rect.center()
+    };
+    let mut last = centre(fx);
+    let mut steady = 0;
+    let started = Instant::now();
+    while steady < 10 && started.elapsed() < READ_WAIT {
+        std::thread::sleep(Duration::from_millis(20));
+        fx.settle();
+        let now = centre(fx);
+        steady = if now == last { steady + 1 } else { 0 };
+        last = now;
+    }
+    last
+}
+
 /// Settles `fx` until `done` or the read wait runs out.
 fn settle_until(fx: &mut Fixture, done: impl Fn(&Fixture) -> bool) {
     let started = Instant::now();
@@ -916,9 +937,7 @@ fn double_clicking_a_glyph_copies_its_character_and_unencoded_glyphs_are_listed(
         library.selection = Selection::single(family(library, "Hack"));
     }
     prefs.lock().update(|prefs| prefs.details.tab = DetailsTab::Glyphs);
-    settle_until(&mut fx, |fx| fx.by_label("!, U+0021").is_some());
-    let cell = fx.by_label("!, U+0021").expect("the grid lists the face's characters by name and code point");
-    let cell = fx.visible(&cell).expect("the grid's first row is in view").rect.center();
+    let cell = steady_glyph_cell(&mut fx);
 
     // Each frame of a double click, keeping what any of them put on the clipboard.
     let mut copied = Vec::new();
@@ -1536,9 +1555,7 @@ fn a_glyph_s_menu_copies_its_html_entity() {
         library.selection = Selection::single(family(library, "Hack"));
     }
     prefs.lock().update(|prefs| prefs.details.tab = DetailsTab::Glyphs);
-    settle_until(&mut fx, |fx| fx.by_label("!, U+0021").is_some());
-    let cell = fx.by_label("!, U+0021").expect("the grid lists the face's characters by name and code point");
-    let at = fx.visible(&cell).expect("the grid's first row is in view").rect.center();
+    let at = steady_glyph_cell(&mut fx);
     fx.frame(vec![pointer::moved(at), pointer::secondary(at, true)]);
     fx.frame(vec![pointer::secondary(at, false)]);
     fx.settle();
