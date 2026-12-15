@@ -42,11 +42,14 @@ pub(super) fn of(view: &LibraryView) -> Filters {
     view.filters.clone()
 }
 
-/// The column and the families beside it in a middle `room` wide: the column as wide as the
-/// sidebar starts, narrower in a middle too narrow for samples beside it.
+/// The column, the line beside it, and the families in a middle `room` wide, for a grid with no
+/// gaps: the column as wide as the sidebar starts, narrower in a middle too narrow for samples
+/// beside it; the line in the room of the row gap that used to part them, so the families keep
+/// their width.
 pub(super) fn columns(ui: &Ui, room: f32) -> Vec<ColumnWidth> {
-    let column = Env::of(ui).tokens.size.dock.column;
-    vec![ColumnWidth::Fixed(width(column, room)), ColumnWidth::fill(1.0)]
+    let tokens = &Env::of(ui).tokens;
+    let column = tokens.size.dock.column;
+    vec![ColumnWidth::Fixed(width(column, room)), ColumnWidth::Fixed(tokens.space.gap.row), ColumnWidth::fill(1.0)]
 }
 
 /// The column's width in a middle `room` wide under the dock column width `column`.
