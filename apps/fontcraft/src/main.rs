@@ -6,6 +6,7 @@
 //! add to the suite's font store.
 
 mod app;
+mod filter_rows;
 mod fonts;
 mod library;
 mod look;
