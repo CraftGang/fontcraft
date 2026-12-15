@@ -31,3 +31,5 @@ jobs:
       app-dir: FontCraft
       install-scope: perMachine
       main-binary: fontcraft.exe
+      # No separate CLI: the shared default would look for fontcraft-cli.exe.
+      cli-binary: fontcraft.exe
