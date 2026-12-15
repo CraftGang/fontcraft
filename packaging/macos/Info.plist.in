@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: packaging/macos/package.sh substitutes @VERSION@ (full, e.g. 0.2.0-rc.1),
+     @SHORT_VERSION@ (numeric X.Y.Z) and @BUILD_SHA@. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>FontCraft</string>
+  <key>CFBundleName</key>
+  <string>FontCraft</string>
+  <key>CFBundleExecutable</key>
+  <string>FontCraft</string>
+  <key>CFBundleIdentifier</key>
+  <string>ai.storyteller.fontcraft</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleSignature</key>
+  <string>????</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@SHORT_VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@SHORT_VERSION@</string>
+  <key>FontCraftVersion</key>
+  <string>@VERSION@</string>
+  <key>FontCraftBuildCommit</key>
+  <string>@BUILD_SHA@</string>
+  <key>CFBundleIconFile</key>
+  <string>FontCraft</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.graphics-design</string>
+  <!-- Must match MACOSX_DEPLOYMENT_TARGET in package.sh. Big Sur is the first release on
+       Apple silicon and has the Metal feature set wgpu targets. -->
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key>
+  <true/>
+  <key>NSRequiresAquaSystemAppearance</key>
+  <false/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © the FontCraft authors. MIT OR Apache-2.0.</string>
+
+  <!-- Folders the user can add to the library or drop fonts from. macOS asks for access to
+       these when the app first reads them; the text says why. -->
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>FontCraft reads font files in this folder when you add it to your library or import fonts from it.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>FontCraft reads font files in this folder when you add it to your library or import fonts from it.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>FontCraft reads font files in this folder when you add it to your library or import fonts from it.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>FontCraft reads font files on this volume when you add a folder from it to your library or import fonts from it.</string>
+
+  <!-- Font files FontCraft opens: offered under Open With, without taking over from Font Book
+       ("Alternate"). Declared by UTI (LSItemContentTypes, what modern macOS filters Open With on)
+       plus extension for backward compatibility. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Font</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>CFBundleTypeIconFile</key>
+      <string>FontCraft</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.truetype-font</string>
+        <string>public.opentype-font</string>
+        <string>public.truetype-ttc-font</string>
+        <string>org.w3.woff</string>
+        <string>org.w3.woff2</string>
+      </array>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>ttf</string>
+        <string>otf</string>
+        <string>ttc</string>
+        <string>woff</string>
+        <string>woff2</string>
+      </array>
+    </dict>
+  </array>
+
+</dict>
+</plist>
