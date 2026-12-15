@@ -11,6 +11,7 @@ mod library;
 mod look;
 mod menus;
 mod prefs;
+mod remote;
 mod settings;
 mod shortcuts;
 mod startup;

@@ -21,3 +21,7 @@ craft-libs' crates/font-manager/src/picker/rank.rs. The sample layout in
 apps/fontcraft/src/library/faces.rs and the sample sentences in
 apps/fontcraft/src/library/samples.rs are adapted from craft-libs'
 crates/font-manager/src/panel/faces.rs and crates/font-manager/src/panel/samples.rs.
+
+Unicode character names (the `unicode_names2` crate, (MIT OR Apache-2.0) AND Unicode-DFS-2016): the
+names data is derived from the Unicode Character Database, Copyright (c) 1991-2024 Unicode, Inc.,
+distributed under the Unicode License (https://www.unicode.org/copyright.html).
