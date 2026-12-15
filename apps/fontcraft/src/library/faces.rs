@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use craft::egui::epaint::text::PlacedRow;
 use craft::egui::{Color32, Galley, Pos2, Rect, Vec2};
 use craft::i18n::{Direction, base_direction};
-use craft::theme::Mix as _;
 use craft::ui::fonts::{FaceBytes, FaceState, FontRef};
 use craft::ui::primitives::{ContentPainterCx, DocRun, DocText, FacesCx, HAlign, PaintShape, StrokeWidth};
 use craft::ui::style::DataColor;
@@ -112,7 +111,7 @@ pub struct Sample<'a> {
     /// Variation coordinates over the face's own, (axis tag, value).
     pub coords: &'a [([u8; 4], f32)],
     /// The characters the face maps: each other character of the text is marked as `missing`
-    /// says, in a muted shade of the theme's error colour. `None` leaves them to the interface
+    /// says, in the theme's highlight colour. `None` leaves them to the interface
     /// fonts, in the sample's ink.
     pub covers: Option<&'a Coverage>,
     /// How the characters the face lacks show.
@@ -136,19 +135,20 @@ impl<'a> Sample<'a> {
     }
 }
 
-/// How far the theme's error colour is mixed toward the sample's ink for a missing character: a
-/// muted red that reads as a mark without shouting over the sample.
-const MISSING_TOWARD_INK: f32 = 0.45;
-/// The opacity of the sample's ink a missing character's box is filled with: a grey that is
-/// darker than the ink on a dark theme and lighter on a light one.
-const BOX_FILL: f32 = 0.28;
+/// The opacity of the highlight colour a missing character's box is filled with: a tint that
+/// shows the box on light and dark themes alike.
+const BOX_FILL: f32 = 0.3;
 
 /// The colours missing characters are marked in for a sample in `ink`: the letter or outline
-/// colour, and the box's fill.
+/// colour, the theme's highlight colour, and the box's fill, a tint of it. On the panel it is the
+/// accent's text colour, which every theme keeps readable there; on an inverted sample, whose
+/// ink is the inverse surface's text, it is the accent's fill colour, which reads on both.
 fn missing_colours(painter: &ContentPainterCx<'_>, ink: DataColor) -> (Color32, Color32) {
     let style = painter.style_cx();
-    let bad = style.color(style.tokens.color.status.bad.fg).egui();
-    (bad.mix(ink.0, MISSING_TOWARD_INK), ink.0.gamma_multiply(BOX_FILL))
+    let colors = &style.tokens.color;
+    let inverted = ink.0 == style.color(colors.text.on_inverse).egui();
+    let mark = style.color(if inverted { colors.accent.solid } else { colors.accent.text }).egui();
+    (mark, mark.gamma_multiply(BOX_FILL))
 }
 
 /// How a sample's size meets its band.
