@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use craft::egui::epaint::text::PlacedRow;
 use craft::egui::{Color32, Galley, Pos2, Rect, Vec2};
 use craft::i18n::{Direction, base_direction};
+use craft::theme::Mix as _;
 use craft::ui::fonts::{FaceBytes, FaceState, FontRef};
 use craft::ui::primitives::{ContentPainterCx, DocRun, DocText, FacesCx, HAlign, PaintShape, StrokeWidth};
 use craft::ui::style::DataColor;
@@ -110,16 +111,44 @@ pub struct Sample<'a> {
     pub features: &'a [([u8; 4], u32)],
     /// Variation coordinates over the face's own, (axis tag, value).
     pub coords: &'a [([u8; 4], f32)],
-    /// The characters the face maps: each other character of the text is drawn as a marked empty
-    /// box in its place, never in another font. `None` leaves them to the interface fonts.
+    /// The characters the face maps: each other character of the text is marked as `missing`
+    /// says, in a muted shade of the theme's error colour. `None` leaves them to the interface
+    /// fonts, in the sample's ink.
     pub covers: Option<&'a Coverage>,
+    /// How the characters the face lacks show.
+    pub missing: Missing,
+}
+
+/// How a sample shows the characters its face lacks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Missing {
+    /// Each as a filled box in its place, never in another font.
+    #[default]
+    Boxes,
+    /// Each in the interface font, in the marked colour.
+    Letters,
 }
 
 impl<'a> Sample<'a> {
     /// `text` in `font` at `points` in `color`, with the face's default features and variation.
     pub fn new(text: &'a str, font: &'a FontRef, points: f32, color: DataColor) -> Self {
-        Sample { text, font, points, color, features: &[], coords: &[], covers: None }
+        Sample { text, font, points, color, features: &[], coords: &[], covers: None, missing: Missing::Boxes }
     }
+}
+
+/// How far the theme's error colour is mixed toward the sample's ink for a missing character: a
+/// muted red that reads as a mark without shouting over the sample.
+const MISSING_TOWARD_INK: f32 = 0.45;
+/// The opacity of the sample's ink a missing character's box is filled with: a grey that is
+/// darker than the ink on a dark theme and lighter on a light one.
+const BOX_FILL: f32 = 0.28;
+
+/// The colours missing characters are marked in for a sample in `ink`: the letter or outline
+/// colour, and the box's fill.
+fn missing_colours(painter: &ContentPainterCx<'_>, ink: DataColor) -> (Color32, Color32) {
+    let style = painter.style_cx();
+    let bad = style.color(style.tokens.color.status.bad.fg).egui();
+    (bad.mix(ink.0, MISSING_TOWARD_INK), ink.0.gamma_multiply(BOX_FILL))
 }
 
 /// How a sample's size meets its band.
@@ -161,8 +190,8 @@ struct Laid {
     first_baseline: f32,
     /// The character that stands in for each character the face lacks, whose glyphs get a box.
     gap: Option<char>,
-    /// The ink the boxes are drawn in.
-    color: DataColor,
+    /// The outline and the fill the boxes are drawn in.
+    marks: (Color32, Color32),
     /// The size in points the sample is laid out at.
     size: f32,
 }
@@ -182,8 +211,34 @@ pub fn text_width(painter: &ContentPainterCx<'_>, sample: Sample<'_>) -> f32 {
 /// sample's direction is its own text's, whatever the interface's.
 fn lay_out(painter: &ContentPainterCx<'_>, sample: &Sample<'_>, size: f32, breaks: Breaks) -> Laid {
     let face = |text: &'_ str| DocRun::new(text.to_owned(), sample.font.clone(), size, sample.color).coords(sample.coords).features(sample.features);
-    let gap = sample.covers.and_then(|covers| stand_in_for(sample.text, covers));
+    let marks = missing_colours(painter, sample.color);
+    let letters = sample.missing == Missing::Letters;
+    let gap = sample.covers.filter(|_| !letters).and_then(|covers| stand_in_for(sample.text, covers));
     let runs: Vec<DocRun<'_>> = match (gap, sample.covers) {
+        (None, Some(covers)) if letters && sample.text.chars().any(|c| lacks(covers, c)) => {
+            // Runs of what the face draws, and of what it lacks in the interface face, marked.
+            let missing = |text: &str| DocRun::new(text.to_owned(), FontRef::proportional(), size, DataColor::new(marks.0));
+            let mut runs = Vec::new();
+            let mut from = 0;
+            let mut lacking = false;
+            for (at, c) in sample.text.char_indices() {
+                // Spaces stay with the run they are in.
+                let lacks_c = if c.is_whitespace() { lacking } else { lacks(covers, c) };
+                if lacks_c != lacking {
+                    if from < at {
+                        let part = &sample.text[from..at];
+                        runs.push(if lacking { missing(part) } else { face(part) });
+                    }
+                    from = at;
+                    lacking = lacks_c;
+                }
+            }
+            if from < sample.text.len() {
+                let part = &sample.text[from..];
+                runs.push(if lacking { missing(part) } else { face(part) });
+            }
+            runs
+        }
         (Some(gap), Some(covers)) => {
             // Runs of what the face draws, and a clear stand-in in the interface face for each
             // character it lacks, which the interface fonts would otherwise draw.
@@ -212,7 +267,7 @@ fn lay_out(painter: &ContentPainterCx<'_>, sample: &Sample<'_>, size: f32, break
     if let (true, Some(width)) = (breaks.justify, breaks.wrap) {
         justify(&mut galley, width, breaks.side);
     }
-    Laid { galley, first_baseline: laid.first_baseline, gap, color: sample.color, size }
+    Laid { galley, first_baseline: laid.first_baseline, gap, marks, size }
 }
 
 /// Whether the face of `covers` lacks `c`, which then shows as a box. Spaces and controls are
@@ -237,7 +292,7 @@ fn stand_in_for(text: &str, covers: &Coverage) -> Option<char> {
 /// The height of a missing character's box, as a share of the sample's size: about a capital's.
 const BOX_HEIGHT: f32 = 0.7;
 
-/// Draws a marked empty box over each stand-in of `laid`, laid out with its top left at `at`.
+/// Draws a filled, outlined box over each stand-in of `laid`, laid out with its top left at `at`.
 fn paint_gaps(painter: &ContentPainterCx<'_>, clip: Rect, at: Pos2, laid: &Laid) {
     let Some(gap) = laid.gap else { return };
     painter.clipped(clip, |cx| {
@@ -253,8 +308,9 @@ fn paint_gaps(painter: &ContentPainterCx<'_>, clip: Rect, at: Pos2, laid: &Laid)
                     let width = glyph.advance_width * 0.8;
                     let left = baseline.x + (glyph.advance_width - width) / 2.0;
                     let rect = Rect::from_min_max(Pos2::new(left, baseline.y - height), Pos2::new(left + width, baseline.y));
-                    draw.stroke(&PaintShape::Rect(rect, Default::default()), StrokeWidth::Thin, laid.color);
-                    draw.stroke(&PaintShape::Path(vec![rect.left_bottom(), rect.right_top()]), StrokeWidth::Thin, laid.color);
+                    let (outline, fill) = laid.marks;
+                    draw.data_fill(&PaintShape::Rect(rect, Default::default()), DataColor::new(fill));
+                    draw.stroke(&PaintShape::Rect(rect, Default::default()), StrokeWidth::Thin, DataColor::new(outline));
                 }
             }
         });
@@ -373,14 +429,14 @@ pub struct Block {
     pub at: Pos2,
     /// The stand-in for the characters the face lacks, its ink and the size it is laid out at.
     gap: Option<char>,
-    color: DataColor,
+    marks: (Color32, Color32),
     size: f32,
 }
 
-/// Draws a marked empty box, inside `clip`, over each character of `block` its face lacks: the
+/// Draws a filled, outlined box, inside `clip`, over each character of `block` its face lacks: the
 /// galley leaves them blank. The galley itself is painted by the caller.
 pub fn paint_block_gaps(painter: &ContentPainterCx<'_>, clip: Rect, block: &Block) {
-    let laid = Laid { galley: Arc::clone(&block.galley), first_baseline: 0.0, gap: block.gap, color: block.color, size: block.size };
+    let laid = Laid { galley: Arc::clone(&block.galley), first_baseline: 0.0, gap: block.gap, marks: block.marks, size: block.size };
     paint_gaps(painter, clip, block.at, &laid);
 }
 
@@ -392,7 +448,7 @@ pub fn lay_out_block(painter: &ContentPainterCx<'_>, rect: Rect, sample: Sample<
     let side = breaks.side;
     let laid = lay_out(painter, &sample, sample.points, breaks);
     let x = rect.left() + (rect.width() - laid.size().x).max(0.0) * side.share();
-    Block { galley: laid.galley, at: Pos2::new(x, rect.top()), gap: laid.gap, color: laid.color, size: laid.size }
+    Block { galley: laid.galley, at: Pos2::new(x, rect.top()), gap: laid.gap, marks: laid.marks, size: laid.size }
 }
 
 /// The side of a sample's band its lines keep to.

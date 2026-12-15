@@ -1027,7 +1027,7 @@ craft::ui::words! {
         font_list_families: "fontLibrary.fontListFamilies" = "Families";
         font_list_missing: "fontLibrary.fontListMissing" = "Missing letters";
         mark_missing: "fontLibrary.markMissing" = "Mark letters a font doesn't have";
-        mark_missing_help: "fontLibrary.markMissingHelp" = "When your sample text has letters a font lacks, they show as a crossed box and the font's row says how many are missing. Off draws them in another font, with no mark.";
+        mark_missing_help: "fontLibrary.markMissingHelp" = "When your sample text has letters a font lacks, they show as grey boxes with a muted red outline, and the font's row says how many are missing. Off draws them in the interface font in a muted red, with no count. The colours follow the theme.";
         font_list_system: "fontLibrary.fontListSystem" = "System fonts";
         shown_styles: count "fontLibrary.shownStyles" = "{n} style" | "{n} styles";
         // Task f-caches: Fonts › Clean Font Caches….

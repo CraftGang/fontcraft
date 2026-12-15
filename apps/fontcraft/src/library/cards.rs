@@ -35,7 +35,7 @@ use craft_font_library::{ActivationIndex, Category, Family, FamilyActivity, Fami
 use super::Library;
 use super::activation::{Change, Target};
 use super::commands::LibraryCommand;
-use super::faces::{FaceLoader, Sample, Shown, paint_line, paint_wrapped_sample, sample_face};
+use super::faces::{FaceLoader, Missing, Sample, Shown, paint_line, paint_wrapped_sample, sample_face};
 use super::marks_ui::FamilyMarks;
 use super::samples;
 use super::sources::Sources;
@@ -260,8 +260,9 @@ impl<'a> Card<'a> {
         let text: std::borrow::Cow<'_, str> =
             if card || !text.contains('\n') { text.into() } else { text.lines().collect::<Vec<_>>().join(" ").into() };
         // Only the user's text can miss characters: a family's own sample is in a script it covers.
-        // With missing letters unmarked, the interface fonts draw them as for any text.
-        let covers = if self.view.sample.is_empty() || !self.view.mark_missing { None } else { self.snapshot.sample_coverage(family) };
+        let covers = if self.view.sample.is_empty() { None } else { self.snapshot.sample_coverage(family) };
+        // Marked, they are boxes; unmarked, the interface font draws them in the marked colour.
+        let missing = if self.view.mark_missing { Missing::Boxes } else { Missing::Letters };
         let (snapshot, loader, points) = (self.snapshot, self.loader, self.view.size);
         let (inverted, align) = (self.view.inverted, self.view.align);
         let paint = move |cx: &ContentPainterCx<'_>, rect: Rect| {
@@ -288,7 +289,7 @@ impl<'a> Card<'a> {
             let shown = face.map_or(Shown::Unavailable, |face| loader.shown(cx, snapshot, face));
             match shown {
                 Shown::Ready(font) => {
-                    let sample = Sample { covers, ..Sample::new(&text, &font, points, DataColor::new(ink.egui())) };
+                    let sample = Sample { covers, missing, ..Sample::new(&text, &font, points, DataColor::new(ink.egui())) };
                     if card { paint_wrapped_sample(cx, area, sample, align) } else { paint_line(cx, area, sample, align) }
                 }
                 // The sample shows once the face lands; the registry wakes the window.
