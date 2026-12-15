@@ -1029,6 +1029,39 @@ craft::ui::words! {
         mark_missing: "fontLibrary.markMissing" = "Mark letters a font doesn't have";
         mark_missing_help: "fontLibrary.markMissingHelp" = "When your sample text has letters a font lacks, they show as a crossed box and the font's row says how many are missing. Off draws them in another font, with no mark.";
         font_list_system: "fontLibrary.fontListSystem" = "System fonts";
+        // Settings › Duplicates: fonts in more than one file of the library's folders, and
+        // deleting the copies the user ticks, for good.
+        duplicates_page: "fontLibrary.duplicatesPage" = "Duplicates";
+        duplicates_intro: "fontLibrary.duplicatesIntro" = "Fonts that are in your library's folders more than once: the same font in several files, for example in two project folders. Tick the copies you want to delete. Fonts installed on this computer are not listed.";
+        duplicates_fonts: count "fontLibrary.duplicatesFonts" = "{n} font" | "{n} fonts";
+        duplicates_extra: count "fontLibrary.duplicatesExtra" = "{n} extra copy" | "{n} extra copies";
+        /// `{fonts}` the count of fonts, `{copies}` the count of extra copies.
+        duplicates_summary: template "fontLibrary.duplicatesSummary" = "{fonts} with {copies}";
+        duplicates_tick_oldest: "fontLibrary.duplicatesTickOldest" = "Tick All but the Oldest Copy";
+        duplicates_untick: "fontLibrary.duplicatesUntick" = "Untick All";
+        duplicates_delete: count "fontLibrary.duplicatesDelete" = "Delete {n} Ticked File…" | "Delete {n} Ticked Files…";
+        duplicates_none: "fontLibrary.duplicatesNone" = "No font is in your library's folders more than once.";
+        duplicates_show: "fontLibrary.duplicatesShow" = "Show";
+        /// `{file}` the copy's path.
+        duplicates_show_named: template "fontLibrary.duplicatesShowNamed" = "Show {file} in its folder";
+        /// `{date}` the day the file was last changed.
+        duplicates_added: template "fontLibrary.duplicatesAdded" = "added {date}";
+        /// `{fonts}` the names of the fonts.
+        duplicates_keep_one: template "fontLibrary.duplicatesKeepOne" = "The ticked files hold the last copy of {fonts}. Untick one copy of each to keep it.";
+        /// `{fonts}` the names of the fonts.
+        duplicates_last_copy: template "fontLibrary.duplicatesLastCopy" = "Nothing was deleted: the ticked files hold the last copy of {fonts}.";
+        /// `{reason}` why activation can't be changed.
+        duplicates_refused: template "fontLibrary.duplicatesRefused" = "Nothing was deleted: active fonts in these files can't be deactivated now. {reason}";
+        duplicates_deleted: count "fontLibrary.duplicatesDeleted" = "Deleted {n} file." | "Deleted {n} files.";
+        /// `{file}` the file's path, `{error}` the system's message.
+        duplicates_failed: template "fontLibrary.duplicatesFailed" = "{file} wasn't deleted: {error}";
+        duplicates_confirm_title: "fontLibrary.duplicatesConfirmTitle" = "Delete Fonts";
+        duplicates_confirm_question: count "fontLibrary.duplicatesConfirmQuestion" = "Delete {n} duplicate font file?" | "Delete {n} duplicate font files?";
+        duplicates_confirm_from: count "fontLibrary.duplicatesConfirmFrom" = "From your folders: {n} file" | "From your folders: {n} files";
+        duplicates_confirm_warning: "fontLibrary.duplicatesConfirmWarning" = "These files are deleted from your disk permanently. They don't go to the Trash, and this can't be undone.";
+        duplicates_confirm_warning_windows: "fontLibrary.duplicatesConfirmWarningWindows" = "These files are deleted from your disk permanently. They don't go to the Recycle Bin, and this can't be undone.";
+        duplicates_confirm_final: count "fontLibrary.duplicatesConfirmFinal" = "{n} file will be deleted permanently. Are you sure?" | "{n} files will be deleted permanently. Are you sure?";
+        duplicates_confirm_yes: count "fontLibrary.duplicatesConfirmYes" = "Yes, Delete {n} File" | "Yes, Delete {n} Files";
         shown_styles: count "fontLibrary.shownStyles" = "{n} style" | "{n} styles";
         // Task f-caches: Fonts › Clean Font Caches….
         caches_title: "fontLibrary.cachesTitle" = "Clean Font Caches";

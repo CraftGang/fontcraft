@@ -9,6 +9,7 @@ pub mod commands;
 pub mod compare;
 pub mod copies;
 pub mod details;
+pub(crate) mod duplicates;
 pub mod export;
 pub mod faces;
 mod facts_cache;
@@ -117,6 +118,9 @@ pub enum Action {
     /// Take in what was dropped on the window or picked: folders are added to the library, font
     /// files copied into the standard folder and, with `mark`, added to that collection or tag.
     Import { paths: Vec<PathBuf>, mark: Option<marks_ui::Mark> },
+    /// Delete these files for good: copies of fonts the library has elsewhere (Settings ›
+    /// Duplicates).
+    DeleteCopies(Vec<PathBuf>),
     /// Ask for font files to import with the file picker.
     PickImport,
     /// Open the Clean Font Caches dialog.
@@ -258,6 +262,8 @@ pub struct Library {
     trash: trash::State,
     /// The faces moving to another of their copies.
     copies: copies::State,
+    /// Settings › Duplicates: the ticked copies and the deletion under way.
+    pub(crate) duplicates: duplicates::State,
     /// The import under way and the note of the last one.
     pub(crate) import: import::State,
     /// Other apps' font caches being cleaned.
@@ -366,6 +372,7 @@ impl Library {
             exports: export::Exports::default(),
             trash: trash::State::new(Arc::new(trash::SystemTrash)),
             copies: copies::State::default(),
+            duplicates: duplicates::State::default(),
             import: import::State::default(),
             caches: caches::State::default(),
             printing: print::Printing::default(),
@@ -599,6 +606,7 @@ impl Library {
             trash::take_answer(self, &mut answer);
         }
         trash::pump(self, dialogs, words, format);
+        duplicates::pump(self, words, format);
         caches::pump(self, dialogs, words, format);
         smart_ui::pump(self, dialogs);
         activation_ui::pump(self, dialogs, words);
@@ -649,6 +657,7 @@ impl Library {
                     }
                 }
                 Action::CleanCaches => caches::open(self, dialogs),
+                Action::DeleteCopies(paths) => self.delete_copies(paths, words),
                 Action::UndoTrash => trash::undo(self, dialogs, words, format),
             }
         }

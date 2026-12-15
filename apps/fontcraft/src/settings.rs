@@ -2,11 +2,13 @@
 //! what it reads, Activation over the app's own settings, Online over the suite's font store,
 //! which every Craft app shares, and Start-up.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft::egui::{Ui, vec2};
 use craft::font_manager::store::{Installer, PREVIEW_SERVICE_ENV, PreviewServiceSource, StoreError};
+use craft::i18n::{DateStyle, DateTime, TimeZone};
 use craft::settings::SharedSettings;
 use craft::theme::Mode;
 use craft::theme::Variant;
@@ -14,7 +16,9 @@ use craft::theme::variant::Tone;
 use craft::theme_store::SelectionChange;
 use craft::theme_store::ui::AppearancePage;
 use craft::ui::buttons::Button;
-use craft::ui::contract::{Bind, Entry, FieldLayout, Gap, Props as _, SaveKey, Show as _, ShowContainer as _};
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::{Bind, Entry, FieldLayout, Gap, Props as _, SaveKey, Scroll, Show as _, ShowContainer as _};
+use craft::ui::dialog::Dialog;
 use craft::ui::display::{Shade, Text};
 use craft::ui::form::{Field, Help};
 use craft::ui::layout_components::{Row, Stack};
@@ -24,11 +28,14 @@ use craft::ui::patterns::preferences::{
     RowKind, RowSpec,
 };
 use craft::ui::runtime::env::{Env, Label, UnitKind, system_appearance};
-use craft::ui::sections::Section;
+use craft::ui::runtime::words::CommonWords;
+use craft::ui::sections::{DialogRole, FooterButton, Section};
+use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 
 use craft_font_library::MarkId;
 
+use crate::library::duplicates::{Duplicate, Outcome, all_but_oldest};
 use crate::library::{Action, Library};
 use crate::look::SuiteLook;
 use crate::prefs::{Layout, Prefs, SAMPLE_SIZES as SIZES, SampleAlign, ScrollSpeed};
@@ -41,6 +48,9 @@ const SIZE: (f32, f32) = (820.0, 600.0);
 
 /// The preview server field's width in characters: a server's web address with room to spare.
 const ADDRESS_CHARS: u16 = 40;
+
+/// How long the confirmation's delete button waits before it takes a press, in seconds.
+const CONFIRM_ARMED_AFTER: f64 = 1.0;
 
 /// The suite's font store as the Online page reads and changes it.
 pub trait OnlineStore {
@@ -197,6 +207,30 @@ impl LibraryPage {
     }
 }
 
+/// What the Duplicates page shows, read as the window shows.
+struct DuplicatesPage {
+    list: Arc<Vec<Duplicate>>,
+    ticked: BTreeSet<PathBuf>,
+    /// The fonts whose last copy is ticked.
+    lost: Vec<String>,
+    outcome: Option<Outcome>,
+    /// The confirmation is open.
+    confirming: bool,
+}
+
+impl DuplicatesPage {
+    fn of(library: &mut Library) -> DuplicatesPage {
+        let list = library.duplicates();
+        // A copy the library no longer lists can't be ticked.
+        let listed: BTreeSet<&PathBuf> = list.iter().flat_map(|duplicate| duplicate.copies.iter().map(|copy| &copy.path)).collect();
+        library.duplicates.ticked.retain(|path| listed.contains(path));
+        let ticked = library.duplicates.ticked.clone();
+        let lost = library.lost_copies(&ticked);
+        let (outcome, confirming) = (library.duplicates.outcome.clone(), library.duplicates.confirming && !ticked.is_empty());
+        DuplicatesPage { list, ticked, lost, outcome, confirming }
+    }
+}
+
 /// A change the Library page asks of the library, carried out after the window shows.
 enum LibraryAsk {
     AddFolder,
@@ -212,6 +246,16 @@ enum LibraryAsk {
     Size(f32),
     ScrollSpeed(ScrollSpeed),
     MarkMissing(bool),
+    /// Tick or untick a copy on the Duplicates page.
+    Tick(PathBuf, bool),
+    /// Tick every copy but each font's oldest.
+    TickOldest,
+    UntickAll,
+    /// Open or close the confirmation of the deletion.
+    Confirm(bool),
+    /// Delete these files for good.
+    Delete(Vec<PathBuf>),
+    Reveal(PathBuf),
 }
 
 impl LibraryAsk {
@@ -230,6 +274,21 @@ impl LibraryAsk {
             LibraryAsk::Size(size) => library.view.size = size,
             LibraryAsk::ScrollSpeed(speed) => library.view.scroll_speed = speed,
             LibraryAsk::MarkMissing(on) => library.view.mark_missing = on,
+            LibraryAsk::Tick(path, on) => {
+                if on {
+                    library.duplicates.ticked.insert(path);
+                } else {
+                    library.duplicates.ticked.remove(&path);
+                }
+            }
+            LibraryAsk::TickOldest => {
+                let list = library.duplicates();
+                library.duplicates.ticked = all_but_oldest(&list);
+            }
+            LibraryAsk::UntickAll => library.duplicates.ticked.clear(),
+            LibraryAsk::Confirm(open) => library.duplicates.confirming = open,
+            LibraryAsk::Delete(paths) => library.ask(Action::DeleteCopies(paths)),
+            LibraryAsk::Reveal(path) => library.ask(Action::Reveal(path)),
         }
     }
 }
@@ -249,6 +308,8 @@ struct Pages<'a> {
     library: LibraryPage,
     asks: Vec<LibraryAsk>,
     startup: &'a mut StartupPage,
+    /// The Duplicates page, as the library last listed it.
+    duplicates: DuplicatesPage,
 }
 
 /// The font list's alignments by their settings ids, in the alignment menu's order.
@@ -423,6 +484,7 @@ impl PreferencesModel for Pages<'_> {
             PageSpec::new("appearance", words.appearance_page.as_str(), appearance).resettable(false),
             font_list,
             PageSpec::new("library", words.library.as_str(), library).resettable(false),
+            PageSpec::custom("duplicates", words.duplicates_page.as_str()).keywords("duplicate copies copy delete").resettable(false),
             PageSpec::new("activation", words.act_page.as_str(), activation).resettable(false),
             PageSpec::new("online", words.online.as_str(), online).group(GroupSpec::new(None, advanced)).resettable(false),
             self.startup.page(words),
@@ -512,14 +574,161 @@ impl PreferencesModel for Pages<'_> {
         false
     }
 
-    fn custom_page(&mut self, _: &mut Ui, _: &str) -> bool {
+    fn custom_page(&mut self, ui: &mut Ui, page: &str) -> bool {
+        if page == "duplicates" {
+            self.duplicates_page(ui);
+        }
         false
     }
 
     fn reset_page(&mut self, _: &str) {}
+
+    fn nested(&mut self, ui: &mut Ui) {
+        if self.duplicates.confirming {
+            self.confirm_delete(ui);
+        }
+    }
 }
 
 impl Pages<'_> {
+    /// The Duplicates page: what it lists, the buttons that tick copies and delete the ticked
+    /// ones, why they can't be deleted or how the last deletion went, then each font with its
+    /// copies.
+    fn duplicates_page(&mut self, ui: &mut Ui) {
+        let words = self.words;
+        let env = Env::of(ui);
+        let (format, units, dates) = (env.format(), env.units(), env.dates());
+        let page = &self.duplicates;
+        let asks = &mut self.asks;
+        Stack::new().show(ui, |ui, _| {
+            Text::new(words.duplicates_intro.clone()).shade(Shade::Muted).show(ui);
+            if page.list.is_empty() {
+                Text::new(words.duplicates_none.clone()).show(ui);
+                return;
+            }
+            let fonts = page.list.len() as u64;
+            let extra: u64 = page.list.iter().map(|duplicate| duplicate.copies.len() as u64 - 1).sum();
+            let summary = words.duplicates_summary.fill(&[
+                ("fonts", words.duplicates_fonts.text(fonts, &format.integer(fonts)).as_str()),
+                ("copies", words.duplicates_extra.text(extra, &format.integer(extra)).as_str()),
+            ]);
+            let ticked = page.ticked.len() as u64;
+            Row::new().wrap(true).gap(Gap::Item).show(ui, |ui, _| {
+                Text::new(Label::from(summary.to_string())).show(ui);
+                if Button::new(words.duplicates_tick_oldest.clone()).variant(Variant::SECONDARY).show(ui).clicked() {
+                    asks.push(LibraryAsk::TickOldest);
+                }
+                if Button::new(words.duplicates_untick.clone()).variant(Variant::SECONDARY).enabled(ticked > 0).show(ui).clicked() {
+                    asks.push(LibraryAsk::UntickAll);
+                }
+                let delete = Button::new(words.duplicates_delete.text(ticked, &format.integer(ticked))).variant(Variant::DANGER);
+                if delete.enabled(ticked > 0 && page.lost.is_empty()).show(ui).clicked() {
+                    asks.push(LibraryAsk::Confirm(true));
+                }
+            });
+            if !page.lost.is_empty() {
+                let text = words.duplicates_keep_one.fill(&[("fonts", page.lost.join(", ").as_str())]);
+                Notice::new(Tone::Warn, Label::from(text.to_string())).layout(NoticeLayout::Inline).show(ui);
+            }
+            if let Some(outcome) = &page.outcome {
+                let failed: Vec<Label> = outcome
+                    .failed
+                    .iter()
+                    .map(|(file, error)| {
+                        Label::from(
+                            words.duplicates_failed.fill(&[("file", file.display().to_string().as_str()), ("error", error.as_str())]).to_string(),
+                        )
+                    })
+                    .collect();
+                let n = outcome.deleted as u64;
+                let (tone, text) = match &outcome.refused {
+                    Some(why) => (Tone::Bad, Label::from(why.clone())),
+                    None if failed.is_empty() => (Tone::Good, Label::from(words.duplicates_deleted.text(n, &format.integer(n)))),
+                    None => (Tone::Warn, Label::from(words.duplicates_deleted.text(n, &format.integer(n)))),
+                };
+                Notice::new(tone, text).layout(NoticeLayout::Inline).lines(failed).show(ui);
+            }
+            for duplicate in page.list.iter() {
+                Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
+                    Text::new(Label::from(duplicate.name.clone())).role(TypeRole::Heading).show(ui);
+                    for copy in &duplicate.copies {
+                        let folder = copy
+                            .path
+                            .parent()
+                            .and_then(|folder| folder.file_name())
+                            .map_or_else(|| copy.path.display().to_string(), |name| name.to_string_lossy().into_owned());
+                        let path = copy.path.display().to_string();
+                        let mut facts = vec![units.file_size(copy.len)];
+                        facts.extend(copy.modified.map(|secs| {
+                            let date = dates.format(DateTime::from_unix(secs, TimeZone::Local), DateStyle::DATE);
+                            words.duplicates_added.fill(&[("date", date.as_str())]).to_string()
+                        }));
+                        let facts = facts.join(" · ");
+                        Stack::new().gap(Gap::None).show(ui, |ui, _| {
+                            Row::new().wrap(true).gap(Gap::Item).show(ui, |ui, _| {
+                                let mut on = page.ticked.contains(&copy.path);
+                                let was = on;
+                                Checkbox::new(Bind::bound(&mut on)).label(Label::from(folder.clone())).description(path.clone()).show(ui);
+                                if on != was {
+                                    asks.push(LibraryAsk::Tick(copy.path.clone(), on));
+                                }
+                                Text::new(Label::from(facts.clone())).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+                                // Its name says which file it shows; it paints the plain verb.
+                                let name = words.duplicates_show_named.fill(&[("file", path.as_str())]);
+                                let show = Button::new(Label::from(name.to_string())).painted(words.duplicates_show.clone()).variant(Variant::GHOST);
+                                if show.show(ui).clicked() {
+                                    asks.push(LibraryAsk::Reveal(copy.path.clone()));
+                                }
+                            });
+                            Text::new(Label::from(path.clone())).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+                        });
+                    }
+                });
+            }
+        });
+    }
+
+    /// The confirmation of the deletion, in the settings window: what is deleted, file by file,
+    /// and that it is for good. Cancel closes it; the delete button waits a moment before it
+    /// takes a press, so a double click on the page's button doesn't confirm it.
+    fn confirm_delete(&mut self, ui: &mut Ui) {
+        let words = self.words;
+        let env = Env::of(ui);
+        let format = env.format();
+        let cancel = env.words::<CommonWords>().cancel.clone();
+        let paths: Vec<PathBuf> = self.duplicates.ticked.iter().cloned().collect();
+        let n = paths.len() as u64;
+        let shown = format.integer(n);
+        let mut open = true;
+        let warning = if cfg!(windows) { &words.duplicates_confirm_warning_windows } else { &words.duplicates_confirm_warning };
+        let out = Dialog::new(words.duplicates_confirm_title.clone())
+            .opened(Bind::bound(&mut open))
+            .resizable(true)
+            .close_on_enter(false)
+            .buttons([
+                FooterButton::new(words.duplicates_confirm_yes.text(n, &shown), DialogRole::Destructive).armed_after(CONFIRM_ARMED_AFTER),
+                FooterButton::new(cancel, DialogRole::Cancel),
+            ])
+            .show(ui, |ui, _| {
+                Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| {
+                    Text::new(words.duplicates_confirm_question.text(n, &shown)).role(TypeRole::Heading).show(ui);
+                    Text::new(words.duplicates_confirm_from.text(n, &shown)).show(ui);
+                    Stack::new().gap(Gap::None).show(ui, |ui, _| {
+                        for path in &paths {
+                            Text::new(Label::from(path.display().to_string())).role(TypeRole::Caption).show(ui);
+                        }
+                    });
+                    Notice::new(Tone::Bad, warning.clone()).layout(NoticeLayout::Inline).show(ui);
+                    Text::new(words.duplicates_confirm_final.text(n, &shown)).tone(Tone::Bad).show(ui);
+                });
+            });
+        if out.output.closed.is_some() || !open {
+            self.asks.push(LibraryAsk::Confirm(false));
+            if out.output.picked == Some(0) {
+                self.asks.push(LibraryAsk::Delete(paths));
+            }
+        }
+    }
     /// The library folders, each with its Remove button, and Add Folder under them.
     fn folders(&mut self, ui: &mut Ui) {
         let words = self.words;
@@ -654,6 +863,7 @@ pub fn show(ui: &mut Ui, library: &mut Library, settings: &SharedSettings<Prefs>
     let quit = settings.lock().get().activation.deactivate_on_quit;
     let refused = library.activation.state().refused.is_some();
     let page = LibraryPage::of(library, settings);
+    let duplicates = DuplicatesPage::of(library);
     let window = &mut library.activation_ui.settings;
     let mut pages = Pages {
         look,
@@ -667,6 +877,7 @@ pub fn show(ui: &mut Ui, library: &mut Library, settings: &SharedSettings<Prefs>
         library: page,
         asks: Vec::new(),
         startup: &mut window.startup,
+        duplicates,
     };
     let shown = PreferencesWindow::new(Bind::bound(&mut window.state))
         .title(words.act_settings_title.clone())
