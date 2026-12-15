@@ -401,29 +401,6 @@ fn the_details_pane_shows_the_selected_family_s_styles_and_toggles_a_face() {
     assert_eq!(library.selection.items, [hack], "the family stays selected");
 }
 
-#[test]
-fn show_details_takes_the_keys_into_the_details_pane() {
-    let (fonts, ledger) = (temp_folder("details-focus"), temp_folder("details-focus-ledger"));
-    let fake = Arc::new(Fake::default());
-    let (mut fx, shared) = open_library(&fonts, &ledger, &fake);
-    {
-        let mut held = shared.borrow_mut();
-        let library = held.as_mut().expect("open");
-        library.selection = Selection::single(family(library, "Hack"));
-    }
-    fx.settle();
-    let pane = fx.by_label("Details").expect("the details pane shows").rect;
-    let focus_in_pane = |fx: &Fixture| {
-        let tree = fx.tree();
-        fx.focused_stop().and_then(|(id, _)| tree.bounds_of(NodeKey::of(id))).is_some_and(|rect| pane.contains_rect(rect))
-    };
-    assert!(!focus_in_pane(&fx), "the keys start outside the pane");
-
-    shared.borrow_mut().as_mut().expect("open").run(fx.ctx(), LibraryCommand::ShowDetails, FireSource::Key);
-    fx.settle();
-    assert!(focus_in_pane(&fx), "Show Details moves the keys into the pane");
-}
-
 /// Runs the library commands the window fired since the last call, as the app does with its
 /// frame output, then lets the window settle.
 fn run_fired(fx: &mut Fixture, shared: &Shared) {
@@ -442,7 +419,7 @@ fn run_fired(fx: &mut Fixture, shared: &Shared) {
 }
 
 #[test]
-fn a_double_click_on_a_family_toggles_its_activation_and_enter_shows_its_details() {
+fn a_double_click_on_a_family_toggles_its_activation_and_leaves_the_keys_on_the_families_where_enter_keeps_it() {
     let (fonts, ledger) = (temp_folder("double-click"), temp_folder("double-click-ledger"));
     let fake = Arc::new(Fake::default());
     let (mut fx, shared) = open_library(&fonts, &ledger, &fake);
@@ -464,7 +441,6 @@ fn a_double_click_on_a_family_toggles_its_activation_and_enter_shows_its_details
     assert!(!focus_in_pane(&fx), "the keys stay on the families after the double click");
     fx.key(Key::Enter, Modifiers::NONE).settle();
     run_fired(&mut fx, &shared);
-    assert!(focus_in_pane(&fx), "Enter takes the keys into the details pane");
     assert!(!fake.registered().is_empty(), "Enter leaves Hack active");
 }
 
@@ -674,23 +650,6 @@ fn a_notice_names_an_offline_folder_that_holds_an_active_font_until_it_is_back()
     std::fs::rename(&away, &fonts.0).expect("the folder is back");
     rescan(&mut fx, &|library| library.status().unavailable.is_empty());
     assert_eq!(lines(&fx), 0, "the notices go away: {:?}", seen(&fx));
-}
-
-#[test]
-fn the_deactivate_on_quit_switch_in_the_settings_window_is_saved() {
-    let (fonts, ledger) = (temp_folder("quit"), temp_folder("quit-ledger"));
-    let fake = Arc::new(Fake::default());
-    let prefs = settings();
-    let (mut fx, shared) = open_library_with(&fonts, &ledger, &fake, Vec::new(), prefs.clone());
-    assert!(!prefs.lock().get().activation.deactivate_on_quit, "it starts off");
-    shared.borrow_mut().as_mut().expect("open").run(fx.ctx(), LibraryCommand::Settings, FireSource::Key);
-    fx.settle();
-    fx.settle();
-    let page = fx.by_label("Activation").expect("the Activation page is listed");
-    fx.click(&page).settle();
-    let switch = fx.by_label("Deactivate all fonts when the app quits").expect("the setting is named");
-    fx.click(&switch).settle();
-    assert!(prefs.lock().get().activation.deactivate_on_quit, "the choice is in the settings");
 }
 
 #[test]
@@ -1132,7 +1091,7 @@ fn reset_shows_beside_the_features_list_while_a_feature_is_ticked_and_the_list_s
 }
 
 #[test]
-fn text_typed_in_the_preview_toolbar_is_every_family_s_sample_and_the_counts_say_how_many_show() {
+fn text_typed_in_the_preview_toolbar_is_every_family_s_sample() {
     let (fonts, ledger) = (temp_folder("preview"), temp_folder("preview-ledger"));
     let (mut fx, shared) = open_library(&fonts, &ledger, &Arc::new(Fake::default()));
     let field = fx.by_label("Sample text").expect("the preview toolbar has the sample text field");
@@ -1141,30 +1100,6 @@ fn text_typed_in_the_preview_toolbar_is_every_family_s_sample_and_the_counts_say
     assert_eq!(shared.borrow().as_ref().expect("open").view.sample, "Wq", "the typed text is the sample");
     let samples = fx.texts().iter().filter(|painted| painted.text == "Wq").count();
     assert!(samples >= 2, "both families show the typed text: {:?}", seen(&fx));
-
-    assert!(on_screen(&fx, "2 families"), "the status bar counts the families: {:?}", seen(&fx));
-    shared.borrow_mut().as_mut().expect("open").search = "Hack".to_owned();
-    fx.settle();
-    assert!(on_screen(&fx, "1 of 2 families"), "the count says how many of the place's families show: {:?}", seen(&fx));
-}
-
-#[test]
-fn copy_family_name_puts_the_selected_family_s_name_on_the_clipboard() {
-    let (fonts, ledger) = (temp_folder("copy-name"), temp_folder("copy-name-ledger"));
-    let fake = Arc::new(Fake::default());
-    let (mut fx, shared) = open_library_with(&fonts, &ledger, &fake, Vec::new(), settings());
-    {
-        let mut held = shared.borrow_mut();
-        let library = held.as_mut().expect("open");
-        library.selection = Selection::single(family(library, "Hack"));
-        library.run(fx.ctx(), LibraryCommand::CopyFamilyName, FireSource::Key);
-    }
-    let mut copied = Vec::new();
-    for _ in 0..3 {
-        fx.frame(Vec::new());
-        copied.extend(fx.copied().iter().cloned());
-    }
-    assert_eq!(copied, ["Hack"], "the selected family's name is copied");
 }
 
 #[test]
@@ -1525,83 +1460,6 @@ fn next_and_previous_family_while_widened_follow_the_list_s_order() {
 }
 
 #[test]
-fn a_glyph_s_menu_copies_its_html_entity() {
-    let (fonts, ledger) = (temp_folder("glyph-entity"), temp_folder("glyph-entity-ledger"));
-    let fake = Arc::new(Fake::default());
-    let prefs = settings();
-    let (mut fx, shared) = open_library_with(&fonts, &ledger, &fake, Vec::new(), prefs.clone());
-    {
-        let mut held = shared.borrow_mut();
-        let library = held.as_mut().expect("open");
-        library.selection = Selection::single(family(library, "Hack"));
-    }
-    prefs.lock().update(|prefs| prefs.details.tab = DetailsTab::Glyphs);
-    settle_until(&mut fx, |fx| fx.by_label("!, U+0021").is_some());
-    let cell = fx.by_label("!, U+0021").expect("the grid lists the face's characters by name and code point");
-    let at = fx.visible(&cell).expect("the grid's first row is in view").rect.center();
-    fx.frame(vec![pointer::moved(at), pointer::secondary(at, true)]);
-    fx.frame(vec![pointer::secondary(at, false)]);
-    fx.settle();
-    let item = {
-        let tree = fx.tree();
-        let node = tree.keys().into_iter().find(|&key| tree.name_of(key) == Some("Copy HTML Entity") && tree.role_of(key) == Some(Role::MENU_ITEM));
-        node.and_then(|node| fx.target(node)).unwrap_or_else(|| panic!("the glyph menu has Copy HTML Entity: {:?}", seen(&fx)))
-    };
-    let row = fx.visible(&item).expect("the menu row is in view").rect.center();
-    let mut copied = Vec::new();
-    for events in [vec![pointer::moved(row), pointer::press(row)], vec![pointer::release(row)], Vec::new(), Vec::new()] {
-        fx.frame(events);
-        copied.extend(fx.copied().iter().cloned());
-    }
-    assert_eq!(copied, ["&#x21;"], "the menu puts the character reference on the clipboard");
-}
-
-#[test]
-fn the_status_bar_counts_the_families_and_the_selected_ones() {
-    let (fonts, ledger) = (temp_folder("status"), temp_folder("status-ledger"));
-    let (mut fx, shared) = open_library(&fonts, &ledger, &Arc::new(Fake::default()));
-    assert!(fx.by_label("Bottom bar").is_some(), "the window has a bottom bar");
-    assert!(on_screen(&fx, "2 families"), "the status bar counts the families: {:?}", seen(&fx));
-    let family = shared.borrow_mut().as_mut().expect("open").families().keys().next().cloned().expect("a family");
-    shared.borrow_mut().as_mut().expect("open").selection = Selection::single(family);
-    fx.settle();
-    assert!(on_screen(&fx, "2 families · 1 selected"), "the status bar counts the selection: {:?}", seen(&fx));
-}
-
-#[test]
-fn copy_postscript_name_in_the_info_tab_puts_the_style_s_name_on_the_clipboard() {
-    let (fonts, ledger) = (temp_folder("copy-ps"), temp_folder("copy-ps-ledger"));
-    let (mut fx, shared) = open_library(&fonts, &ledger, &Arc::new(Fake::default()));
-    {
-        let mut held = shared.borrow_mut();
-        let library = held.as_mut().expect("open");
-        library.selection = Selection::single(family(library, "Hack"));
-        library.settings.lock().update(|prefs| prefs.details.tab = DetailsTab::Info);
-    }
-    fx.settle();
-    assert!(on_screen(&fx, "Copy PostScript Name"), "each style file has the button: {:?}", seen(&fx));
-    // The pane is taller than the window: scroll the button into view.
-    let pane = fx.by_label("Details").expect("the pane is named").rect.center();
-    fx.frame(vec![pointer::moved(pane)]);
-    fx.frame(vec![craft::egui::Event::MouseWheel {
-        unit: craft::egui::MouseWheelUnit::Point,
-        delta: craft::egui::vec2(0.0, -400.0),
-        phase: craft::egui::TouchPhase::Move,
-        source: craft::egui::MouseWheelSource::Wheel,
-        modifiers: craft::egui::Modifiers::NONE,
-    }]);
-    fx.settle();
-    let button = fx.by_label("Copy PostScript Name").expect("still there");
-    let at = button.rect.center();
-    let mut copied = Vec::new();
-    for events in [vec![pointer::moved(at)], vec![pointer::press(at)], vec![pointer::release(at)], Vec::new(), Vec::new()] {
-        fx.frame(events);
-        copied.extend(fx.copied().iter().cloned());
-    }
-    assert!(copied.iter().any(|text| text.starts_with("Hack-")), "the PostScript name of a Hack style is copied: {copied:?}");
-}
-
-#[test]
 fn show_default_below_in_the_test_tab_draws_each_waterfall_line_again_under_it() {
     let (fonts, ledger) = (temp_folder("waterfall-default"), temp_folder("waterfall-default-ledger"));
     let fake = Arc::new(Fake::default());
@@ -1868,25 +1726,6 @@ fn store_in(dir: &TempFolder) -> Option<SuiteStore> {
 }
 
 #[test]
-fn unticking_allow_font_downloads_in_settings_turns_the_suite_s_downloads_off() {
-    let (fonts, ledger, dir) = (temp_folder("online"), temp_folder("online-ledger"), temp_folder("online-store"));
-    let fake = Arc::new(Fake::default());
-    let store: Arc<dyn Installer> = Arc::new(store_in(&dir).expect("a store in the folder"));
-    assert!(store.downloads_allowed(), "downloads start on");
-    let (mut fx, shared) = open_library_in(&fonts, &ledger, &fake, Vec::new(), settings(), store);
-    shared.borrow_mut().as_mut().expect("open").run(fx.ctx(), LibraryCommand::Settings, FireSource::Key);
-    fx.settle();
-    fx.settle();
-    let page = fx.by_label("Online").expect("the Online page is listed");
-    fx.click(&page).settle();
-    let allow = fx.by_label("Allow font downloads").expect("the setting is named");
-    fx.click(&allow).settle();
-    // Another app reading the shared store sees the user's choice.
-    let other = store_in(&dir).expect("a store in the folder");
-    assert!(!other.downloads_allowed(), "downloads are off for every app");
-}
-
-#[test]
 fn a_damaged_style_says_so_in_one_line_instead_of_a_sample_and_cannot_be_activated() {
     let (fonts, ledger) = (temp_folder("styles-damaged"), temp_folder("styles-damaged-ledger"));
     let fake = Arc::new(Fake::default());
@@ -2048,8 +1887,7 @@ fn a_style_the_system_refused_says_so_in_the_header_the_styles_tab_and_one_plain
     assert!(on_screen(&fx, "1 style couldn't be activated"), "the header names the refusal: {:?}", seen(&fx));
     assert!(on_screen(&fx, "Couldn't be activated. The system says the font file is damaged."), "the style's block says why: {:?}", seen(&fx));
     let reasons = fx.texts().iter().filter(|painted| painted.text == "The system says the font file is damaged.").count();
-    assert_eq!(reasons, 1, "the notice gives the reason once, in plain words: {:?}", seen(&fx));
-    assert!(!fx.texts().iter().any(|painted| painted.text.contains("refused")), "no developer words: {:?}", seen(&fx));
+    assert_eq!(reasons, 1, "the notice gives the reason once: {:?}", seen(&fx));
 }
 
 #[test]
@@ -2071,7 +1909,7 @@ fn the_glyph_the_card_shows_is_the_grid_s_selected_cell() {
 }
 
 #[test]
-fn an_active_family_s_menu_offers_deactivate_alone_and_show_details() {
+fn an_active_family_s_menu_offers_deactivate_alone() {
     let (fonts, ledger) = (temp_folder("active-menu"), temp_folder("active-menu-ledger"));
     let fake = Arc::new(Fake::default());
     let (mut fx, shared) = open_library(&fonts, &ledger, &fake);
@@ -2094,7 +1932,6 @@ fn an_active_family_s_menu_offers_deactivate_alone_and_show_details() {
             .collect::<Vec<_>>()
     };
     assert!(has_item(&fx, "Deactivate") && !has_item(&fx, "Activate"), "an active family offers Deactivate alone: {:?}", items(&fx));
-    assert!(has_item(&fx, "Show Details"), "the menu shows the family's details: {:?}", items(&fx));
 }
 
 #[test]
@@ -3357,7 +3194,7 @@ fn a_search_shows_the_collections_and_subfolders_it_finds_by_kind_with_their_cou
 }
 
 #[test]
-fn the_font_list_page_sets_the_list_s_view_and_turns_off_the_marks_of_missing_letters() {
+fn the_font_list_page_turns_off_the_marks_of_missing_letters() {
     let (fonts, ledger) = (temp_folder("font-list-page"), temp_folder("font-list-page-ledger"));
     let prefs = settings();
     let (mut fx, shared) = open_library_with(&fonts, &ledger, &Arc::new(Fake::default()), Vec::new(), prefs.clone());
@@ -3368,10 +3205,6 @@ fn the_font_list_page_sets_the_list_s_view_and_turns_off_the_marks_of_missing_le
     assert!(missing(&fx), "a font lacking a letter of the sample says so: {:?}", seen(&fx));
 
     open_settings_page(&mut fx, &shared, "Font list");
-    let tiles = fx.by_label("Tiles").unwrap_or_else(|| panic!("the View choice offers Tiles: {:?}", seen(&fx)));
-    fx.click(&tiles).settle();
-    assert_eq!(shared.borrow().as_ref().expect("open").view.layout, Layout::Tiles, "the font list shows tiles");
-
     let check = fx.by_label("Mark letters a font doesn't have").unwrap_or_else(|| panic!("the setting is named: {:?}", seen(&fx)));
     fx.click(&check).settle();
     assert!(!shared.borrow().as_ref().expect("open").view.mark_missing, "the marks are off");

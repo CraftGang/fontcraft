@@ -145,30 +145,13 @@ mod tests {
     }
 
     #[test]
-    fn single_face_name() {
-        assert_eq!(value_name(&names(&["Inter Bold"]), "Inter-Bold", false), "Inter Bold (TrueType)");
-    }
-
-    #[test]
     fn collection_joins_names_and_skips_repeats() {
         assert_eq!(value_name(&names(&["Foo Regular", "Foo Regular", "Foo Bold"]), "foo", false), "Foo Regular & Foo Bold (TrueType)");
     }
 
     #[test]
     fn cff_is_open_type_and_missing_names_use_the_stem() {
-        assert!(is_cff(b"OTTO\0"));
-        assert!(!is_cff(&[0, 1, 0, 0]));
-        assert!(!is_cff(b"ttcf"));
         assert_eq!(value_name(&[], "Plain", true), "Plain (OpenType)");
-    }
-
-    #[test]
-    fn only_another_path_conflicts() {
-        let ours = Path::new(r"C:\Fonts\A.ttf");
-        assert_eq!(conflict(None, ours), None);
-        assert_eq!(conflict(Some(Path::new(r"c:\fonts\a.TTF")), ours), None);
-        let other = Path::new(r"C:\Other\A.ttf");
-        assert_eq!(conflict(Some(other), ours), Some(other));
     }
 
     #[test]

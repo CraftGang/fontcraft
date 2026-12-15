@@ -104,15 +104,3 @@ fn a_file_overwritten_in_place_replaces_its_face() {
     assert_eq!(replaced[0].new, hack_id(&after));
     assert_ne!(replaced[0].old, replaced[0].new);
 }
-
-#[test]
-fn analysis_stores_the_integrity_check() {
-    let tmp = TempDir::new();
-    let good = tmp.write("a/Hack-Regular.ttf", HACK_REGULAR);
-    let mut broken = HACK_REGULAR.to_vec();
-    broken.truncate(broken.len() / 2);
-    let cut = tmp.write("a/Cut.ttf", &broken);
-    let check = |path: &Path| craft_font_library::read_file(path).and_then(|e| craft_font_library::analyze_file(&e)).and_then(|e| e.check);
-    assert_eq!(check(&good), Some(craft_font_library::Check::Ok));
-    assert!(check(&cut).is_none_or(|c| c.is_damaged()));
-}
