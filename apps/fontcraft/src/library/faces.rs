@@ -106,6 +106,9 @@ pub struct Sample<'a> {
     pub points: f32,
     /// The ink: the pane's text colour, or the inverse surface's on an inverted sample.
     pub color: DataColor,
+    /// Whether the sample is drawn on the inverse surface, which picks the colour missing
+    /// characters are marked in.
+    pub inverted: bool,
     /// OpenType features over the face's defaults, (tag, value); empty shapes with the defaults.
     pub features: &'a [([u8; 4], u32)],
     /// Variation coordinates over the face's own, (axis tag, value).
@@ -131,7 +134,7 @@ pub enum Missing {
 impl<'a> Sample<'a> {
     /// `text` in `font` at `points` in `color`, with the face's default features and variation.
     pub fn new(text: &'a str, font: &'a FontRef, points: f32, color: DataColor) -> Self {
-        Sample { text, font, points, color, features: &[], coords: &[], covers: None, missing: Missing::Boxes }
+        Sample { text, font, points, color, inverted: false, features: &[], coords: &[], covers: None, missing: Missing::Boxes }
     }
 }
 
@@ -139,14 +142,13 @@ impl<'a> Sample<'a> {
 /// shows the box on light and dark themes alike.
 const BOX_FILL: f32 = 0.3;
 
-/// The colours missing characters are marked in for a sample in `ink`: the letter or outline
+/// The colours missing characters are marked in for a sample, `inverted` or not: the letter or outline
 /// colour, the theme's highlight colour, and the box's fill, a tint of it. On the panel it is the
 /// accent's text colour, which every theme keeps readable there; on an inverted sample, whose
 /// ink is the inverse surface's text, it is the accent's fill colour, which reads on both.
-fn missing_colours(painter: &ContentPainterCx<'_>, ink: DataColor) -> (Color32, Color32) {
+fn missing_colours(painter: &ContentPainterCx<'_>, inverted: bool) -> (Color32, Color32) {
     let style = painter.style_cx();
     let colors = &style.tokens.color;
-    let inverted = ink.0 == style.color(colors.text.on_inverse).egui();
     let mark = style.color(if inverted { colors.accent.solid } else { colors.accent.text }).egui();
     (mark, mark.gamma_multiply(BOX_FILL))
 }
@@ -211,7 +213,7 @@ pub fn text_width(painter: &ContentPainterCx<'_>, sample: Sample<'_>) -> f32 {
 /// sample's direction is its own text's, whatever the interface's.
 fn lay_out(painter: &ContentPainterCx<'_>, sample: &Sample<'_>, size: f32, breaks: Breaks) -> Laid {
     let face = |text: &'_ str| DocRun::new(text.to_owned(), sample.font.clone(), size, sample.color).coords(sample.coords).features(sample.features);
-    let marks = missing_colours(painter, sample.color);
+    let marks = missing_colours(painter, sample.inverted);
     let letters = sample.missing == Missing::Letters;
     let gap = sample.covers.filter(|_| !letters).and_then(|covers| stand_in_for(sample.text, covers));
     let runs: Vec<DocRun<'_>> = match (gap, sample.covers) {
