@@ -112,6 +112,9 @@ struct Clash {
 #[derive(Clone, Debug)]
 struct Plan {
     folder: PathBuf,
+    /// The import folder (the standard folder, else the app's own), the only place Replace may
+    /// write in; it differs from `folder` for a drop onto a library folder.
+    import_folder: Option<PathBuf>,
     mark: Option<Mark>,
     fresh: Vec<Incoming>,
     clashes: Vec<Clash>,
@@ -120,10 +123,11 @@ struct Plan {
 }
 
 impl Plan {
-    /// Replace is offered only when every font already there elsewhere is in the target folder:
-    /// the import never writes over a file outside it.
+    /// Replace is offered only when every font already there elsewhere is in the import folder:
+    /// the import never writes over a file outside it, whatever folder the fonts are dropped on.
     fn can_replace(&self) -> bool {
-        self.clashes.iter().filter(|clash| !clash.same_place).all(|clash| clash.existing.starts_with(&self.folder))
+        let Some(import_folder) = &self.import_folder else { return false };
+        self.clashes.iter().filter(|clash| !clash.same_place).all(|clash| clash.existing.starts_with(import_folder))
     }
 }
 
@@ -246,7 +250,10 @@ pub(super) fn pump(library: &mut Library, host: &Host, dialogs: &mut DialogHost,
             None => library.ready_import_folder(),
         };
         match folder {
-            Some(folder) => check(library, host, batch, folder),
+            Some(folder) => {
+                let import_folder = library.import_folder();
+                check(library, host, batch, folder, import_folder);
+            }
             // The app's own folder couldn't be made; the problem says why.
             None if library.import.default_folder.is_some() => {}
             None => {
@@ -286,14 +293,14 @@ pub(super) fn folder_chosen(library: &mut Library) {
 }
 
 /// Reads the batch's files off the UI thread and finds the fonts the library already has.
-fn check(library: &mut Library, host: &Host, batch: Batch, folder: PathBuf) {
+fn check(library: &mut Library, host: &Host, batch: Batch, folder: PathBuf, import_folder: Option<PathBuf>) {
     let snapshot = Arc::clone(&library.snapshot);
     let (send, receive) = channel();
     let wake = library.repaint.clone();
     host.jobs().spawn(
         "font-import",
         Box::new(move || {
-            let _ = send.send(Done::Checked(plan(&snapshot, batch, folder)));
+            let _ = send.send(Done::Checked(plan(&snapshot, batch, folder, import_folder)));
             wake.request_repaint();
         }),
     );
@@ -351,8 +358,8 @@ fn fonts_in(folder: &Path, keep_structure: bool) -> Vec<(PathBuf, PathBuf)> {
 }
 
 /// The batch's files read and sorted: new to the library, already in it, or unreadable.
-fn plan(snapshot: &Snapshot, batch: Batch, folder: PathBuf) -> Plan {
-    let mut plan = Plan { folder, mark: batch.mark, fresh: Vec::new(), clashes: Vec::new(), unreadable: 0, ignored: batch.ignored };
+fn plan(snapshot: &Snapshot, batch: Batch, folder: PathBuf, import_folder: Option<PathBuf>) -> Plan {
+    let mut plan = Plan { folder, import_folder, mark: batch.mark, fresh: Vec::new(), clashes: Vec::new(), unreadable: 0, ignored: batch.ignored };
     let mut files: Vec<(PathBuf, PathBuf)> = batch.files.into_iter().map(|file| (file, PathBuf::new())).collect();
     for dropped in &batch.folders {
         files.extend(fonts_in(dropped, batch.keep_structure));

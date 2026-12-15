@@ -2919,7 +2919,7 @@ fn importing_a_font_already_in_the_standard_folder_asks_and_skip_leaves_the_fold
         fx.settle();
     }
     assert!(on_screen(&fx, "Fonts Already in the Library"), "the dialog asks: {:?}", seen(&fx));
-    assert!(on_screen(&fx, "Replace the file in the standard folder"), "Replace is offered for a font in the standard folder");
+    assert!(on_screen(&fx, "Replace the file in the import folder"), "Replace is offered for a font in the import folder");
 
     let skip = fx.by_label("Skip them").unwrap_or_else(|| panic!("Skip is offered: {:?}", seen(&fx)));
     fx.click(&skip).settle();
@@ -3153,6 +3153,29 @@ fn the_first_import_with_no_standard_folder_makes_the_own_folder_and_adds_it_and
     let library = held.as_ref().expect("open");
     assert!(library.standard_folder().is_none(), "no standard folder is made");
     assert!(library.marks.data().folders.iter().any(|f| f.path == own_folder), "the own folder is in the library");
+}
+
+#[test]
+fn replace_set_to_never_ask_leaves_a_same_named_file_in_a_dropped_on_library_folder_alone() {
+    let (fonts, ledger, incoming, own) =
+        (temp_folder("import-keep"), temp_folder("import-keep-ledger"), temp_folder("import-keep-from"), temp_folder("import-keep-data"));
+    let prefs = settings();
+    prefs.lock().update(|prefs| {
+        prefs.import.in_library_silent = true;
+        prefs.import.in_library = crate::prefs::InLibrary::Replace;
+    });
+    let sub = fonts.0.join("Display");
+    std::fs::create_dir_all(&sub).expect("the subfolder is made");
+    let mine = sub.join("Hack-Regular.ttf");
+    std::fs::write(&mine, EGUI_ICONS).expect("the user's font is written");
+    let (mut fx, shared) = open_library_with(&fonts, &ledger, &Arc::new(Fake::default()), Vec::new(), prefs);
+    shared.borrow_mut().as_mut().expect("open").import.default_folder = Some(own.0.join("Imported fonts"));
+    let dropped = incoming.0.join("Hack-Regular.ttf");
+    std::fs::write(&dropped, HACK_REGULAR).expect("a font is written");
+    shared.borrow_mut().as_mut().expect("open").ask(Action::ImportInto { paths: vec![dropped], folder: sub.clone() });
+    wait_for_text(&mut fx, "1 font was already in the library.");
+    assert!(on_screen(&fx, "1 font was already in the library."), "the existing font is used: {:?}", seen(&fx));
+    assert_eq!(std::fs::read(&mine).ok().as_deref(), Some(EGUI_ICONS), "the user's file outside the import folder is not written over");
 }
 
 #[test]

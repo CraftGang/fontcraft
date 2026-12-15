@@ -1000,7 +1000,7 @@ craft::ui::words! {
         import_keep_both: "fontLibrary.importKeepBoth" = "Keep both: copy the new one with a number after its name";
         import_copy_here: "fontLibrary.importCopyHere" = "Copy it into this folder too";
         import_use_existing: "fontLibrary.importUseExisting" = "Use the font already in the library";
-        import_replace: "fontLibrary.importReplace" = "Replace the file in the standard folder";
+        import_replace: "fontLibrary.importReplace" = "Replace the file in the import folder";
         import_skip: "fontLibrary.importSkip" = "Skip them";
         import_go: "fontLibrary.importGo" = "Import";
         /// `{folder}` the standard folder's name.
