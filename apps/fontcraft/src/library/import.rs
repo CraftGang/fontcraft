@@ -5,7 +5,7 @@
 //! are, or their fonts copied into the import folder, as Settings › Import says. Fonts the
 //! library already has are handled as the settings say, or asked about once for the whole batch.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -153,6 +153,8 @@ struct Report {
     ignored: usize,
     /// Each file that couldn't be copied, with the system's message.
     failed: Vec<(PathBuf, String)>,
+    /// The target folder is gone, so nothing was copied.
+    missing: bool,
     /// A file was written over in place, which a folder's time may not show.
     replaced: bool,
     /// A font the library already reads is to be read again.
@@ -314,15 +316,21 @@ fn copy(library: &mut Library, host: &Host, plan: Plan, answer: Answer) {
 
 /// The font files in `folder` and its subfolders, each with the subfolder of the target it goes
 /// in: none, or with `keep_structure` the folder's own name and the subfolders under it. Hidden
-/// files and folders are left out.
+/// files and folders are left out. A directory is read once, however many symlinks lead to it, so
+/// a link to an ancestor is no loop; a file reached twice is listed once.
 fn fonts_in(folder: &Path, keep_structure: bool) -> Vec<(PathBuf, PathBuf)> {
     let base = match (keep_structure, folder.file_name()) {
         (true, Some(name)) => PathBuf::from(name),
         _ => PathBuf::new(),
     };
     let mut found = Vec::new();
+    let mut seen_dirs = HashSet::new();
+    let mut seen_files = HashSet::new();
     let mut open = vec![(folder.to_path_buf(), base)];
     while let Some((dir, sub)) = open.pop() {
+        if !seen_dirs.insert(dir.canonicalize().unwrap_or_else(|_| dir.clone())) {
+            continue;
+        }
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         let mut entries: Vec<_> = entries.filter_map(Result::ok).map(|entry| entry.path()).collect();
         entries.sort();
@@ -334,7 +342,7 @@ fn fonts_in(folder: &Path, keep_structure: bool) -> Vec<(PathBuf, PathBuf)> {
             if path.is_dir() {
                 let sub = if keep_structure { sub.join(name) } else { PathBuf::new() };
                 open.push((path, sub));
-            } else if has_font_extension(&path) {
+            } else if has_font_extension(&path) && seen_files.insert(path.canonicalize().unwrap_or_else(|_| path.clone())) {
                 found.push((path, sub.clone()));
             }
         }
@@ -408,8 +416,12 @@ fn existing(snapshot: &Snapshot, faces: &[ScannedFace], folder: &Path, target: O
 /// Copies the new files into the plan's folder and does `answer` with the clashes.
 fn carry_out(plan: Plan, answer: Answer) -> Report {
     let mut report = Report { folder: plan.folder.clone(), mark: plan.mark, unreadable: plan.unreadable, ignored: plan.ignored, ..Report::default() };
-    let can_replace = plan.can_replace();
     let folder = &plan.folder;
+    if !folder.is_dir() {
+        report.missing = true;
+        return report;
+    }
+    let can_replace = plan.can_replace();
     let keep = |report: &mut Report, incoming: Incoming| {
         let into = folder.join(&incoming.sub);
         match std::fs::create_dir_all(&into)
@@ -430,6 +442,7 @@ fn carry_out(plan: Plan, answer: Answer) -> Report {
         if clash.same_place {
             match answer.same {
                 SamePlace::Skip => report.skipped += 1,
+                SamePlace::Copy => keep(&mut report, clash.incoming),
                 SamePlace::UseExisting => use_existing(&mut report, clash),
                 SamePlace::ReadAgain => {
                     report.reread = true;
@@ -538,7 +551,7 @@ fn finish(library: &mut Library, words: &LibraryWords, format: &Format, report: 
         }
         library.selection = Selection::new(keys, Some(lead.clone()), Some(lead));
     }
-    let quiet = !prefs.report && report.failed.is_empty() && report.unreadable == 0;
+    let quiet = !prefs.report && !report.missing && report.failed.is_empty() && report.unreadable == 0;
     if quiet {
         library.import.note = None;
         announce(&library.repaint, spoken(&note_of(words, format, &report)), Politeness::Polite);
@@ -581,7 +594,10 @@ fn note_of(words: &LibraryWords, format: &Format, report: &Report) -> Note {
         let name = file.file_name().map_or_else(|| file.display().to_string(), |name| name.to_string_lossy().into_owned());
         lines.push(words.import_failed.fill(&[("file", &name), ("error", error)]).to_string());
     }
-    let (tone, text) = if report.copied > 0 {
+    let (tone, text) = if report.missing {
+        let folder = report.folder.display().to_string();
+        (Tone::Warn, words.import_folder_missing.fill(&[("folder", &folder)]).to_string())
+    } else if report.copied > 0 {
         let (n, shown) = count(report.copied);
         let folder = report.folder.file_name().map_or_else(|| report.folder.display().to_string(), |name| name.to_string_lossy().into_owned());
         let tone = if report.failed.is_empty() { Tone::Good } else { Tone::Warn };
@@ -625,6 +641,8 @@ pub struct ClashDialog {
     /// The text and lines about the fonts the library has elsewhere, when it asks about them.
     other: Option<(String, Vec<String>)>,
     replace: bool,
+    /// Some font from the same place lies outside the target folder, so it can be copied in.
+    copy: bool,
     answer: Answer,
     open: bool,
 }
@@ -647,11 +665,18 @@ impl ClashDialog {
             let text = if same_place { &words.import_same_text } else { &words.import_clash_text };
             (text.text(n, &format.integer(n)), lines)
         };
-        ClashDialog { same: ask.0.then(|| part(true)), other: ask.1.then(|| part(false)), replace: plan.can_replace(), answer, open: true }
+        ClashDialog {
+            same: ask.0.then(|| part(true)),
+            other: ask.1.then(|| part(false)),
+            replace: plan.can_replace(),
+            copy: plan.clashes.iter().any(|clash| clash.same_place && !clash.incoming.src.starts_with(&plan.folder)),
+            answer,
+            open: true,
+        }
     }
 
     fn body(&mut self, ui: &mut Ui, words: &LibraryWords) {
-        let (same, other, replace) = (&self.same, &self.other, self.replace);
+        let (same, other, replace, copy) = (&self.same, &self.other, self.replace, self.copy);
         let answer = &mut self.answer;
         Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| {
             if let Some((text, lines)) = same {
@@ -659,10 +684,16 @@ impl ClashDialog {
                 for line in lines {
                     Text::new(line.clone()).show(ui);
                 }
+                if !copy && answer.same == SamePlace::Copy {
+                    answer.same = SamePlace::UseExisting;
+                }
                 RadioGroup::new(words.import_same_choice.clone(), Bind::bound(&mut answer.same)).show(ui, |ui, _| {
                     Stack::new().gap(Gap::None).show(ui, |ui, _| {
                         Radio::new(SamePlace::UseExisting).label(words.import_use_existing.clone()).show(ui);
                         Radio::new(SamePlace::ReadAgain).label(words.import_read_again.clone()).show(ui);
+                        if copy {
+                            Radio::new(SamePlace::Copy).label(words.import_copy_here.clone()).show(ui);
+                        }
                         Radio::new(SamePlace::Skip).label(words.import_skip.clone()).show(ui);
                     });
                 });
@@ -720,5 +751,34 @@ impl StackDialog for ClashDialog {
 
     fn confirm(&mut self, _: &Context) -> Option<Answer> {
         Some(self.answer)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::fonts_in;
+
+    #[test]
+    fn a_symlink_to_an_ancestor_is_not_walked_again_and_a_linked_font_folder_is_imported() {
+        let root = super::super::flow_tests::temp_folder("import-loop");
+        let dir = root.0.join("fonts");
+        let other = root.0.join("elsewhere");
+        std::fs::create_dir_all(&dir).expect("made");
+        std::fs::create_dir_all(&other).expect("made");
+        std::fs::write(dir.join("A.ttf"), b"a").expect("written");
+        std::fs::write(other.join("B.otf"), b"b").expect("written");
+        std::os::unix::fs::symlink(&dir, dir.join("loop")).expect("linked");
+        std::os::unix::fs::symlink(&other, dir.join("linked")).expect("linked");
+
+        for keep in [false, true] {
+            let found = fonts_in(&dir, keep);
+            let names: Vec<_> = found.iter().filter_map(|(path, _)| path.file_name()).collect();
+            assert_eq!(found.len(), 2, "each font once (keep {keep}): {found:?}");
+            assert!(names.contains(&std::ffi::OsStr::new("A.ttf")) && names.contains(&std::ffi::OsStr::new("B.otf")), "{names:?}");
+            assert!(
+                found.iter().all(|(path, sub)| !path.starts_with(dir.join("loop")) && !sub.starts_with("loop")),
+                "the loop is skipped: {found:?}"
+            );
+        }
     }
 }

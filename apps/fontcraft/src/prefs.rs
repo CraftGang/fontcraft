@@ -715,6 +715,9 @@ pub enum SamePlace {
     ReadAgain,
     /// Nothing is copied or used.
     Skip,
+    /// The file is copied into the import folder anyway, as a second copy in the library. Only
+    /// the question offers it, for a font dragged from one library folder to another.
+    Copy,
 }
 
 /// What happens to a font the library already has in another file.

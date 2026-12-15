@@ -847,8 +847,8 @@ craft::ui::words! {
         library_show_system_help: "fontLibrary.libraryShowSystemHelp" = "Off leaves them out of All Fonts and the counts. The fonts in your folders still show.";
         library_show_non_text: "fontLibrary.libraryShowNonText" = "Show symbol, maths and emoji fonts";
         library_show_non_text_help: "fontLibrary.libraryShowNonTextHelp" = "Off keeps them out of All Fonts and Recently Added unless you pick their category in the filters.";
-        standard_folder: "fontLibrary.standardFolder" = "Import folder";
-        standard_folder_help: "fontLibrary.standardFolderHelp" = "Fonts you import or drop on the window are copied into this folder. A folder outside the library is added to it. With none chosen, FontCraft uses its own folder, shown here.";
+        standard_folder: "fontLibrary.importFolder" = "Import folder";
+        standard_folder_help: "fontLibrary.importFolderHelp" = "Fonts you import or drop on the window are copied into this folder. A folder outside the library is added to it. With none chosen, FontCraft uses its own folder, shown here.";
         standard_folder_default: "fontLibrary.standardFolderDefault" = "(FontCraft’s own folder)";
         standard_folder_none: "fontLibrary.standardFolderNone" = "None";
         standard_folder_choose: "fontLibrary.standardFolderChoose" = "Choose…";
@@ -998,6 +998,7 @@ craft::ui::words! {
         import_clash_line: template "fontLibrary.importClashLine" = "{file}: in the library at {existing}";
         import_clash_choice: "fontLibrary.importClashChoice" = "What to do with them";
         import_keep_both: "fontLibrary.importKeepBoth" = "Keep both: copy the new one with a number after its name";
+        import_copy_here: "fontLibrary.importCopyHere" = "Copy it into this folder too";
         import_use_existing: "fontLibrary.importUseExisting" = "Use the font already in the library";
         import_replace: "fontLibrary.importReplace" = "Replace the file in the standard folder";
         import_skip: "fontLibrary.importSkip" = "Skip them";
@@ -1014,8 +1015,9 @@ craft::ui::words! {
         // Settings › Import: where imported fonts go and what importing does.
         import_page: "fontLibrary.importPage" = "Import";
         /// `{folder}` the import folder's path.
+        import_folder_missing: template "fontLibrary.importFolderMissing" = "The folder {folder} is missing, so nothing was imported.";
         import_where: template "fontLibrary.importWhere" = "Fonts you import or drop on the window are copied into your import folder ({folder}). Fonts dropped on a folder in the sidebar are copied into that folder. Folders you add with “Add Folder” stay where they are. You can choose another import folder in Settings › Library.";
-        import_where_none: "fontLibrary.importWhereNone" = "Fonts you import or drop on the window are copied into the standard font folder, which you can choose in Settings › Library. Fonts dropped on a folder in the sidebar are copied into that folder.";
+        import_where_none: "fontLibrary.importWhereNoImportFolder" = "Fonts you import or drop on the window are copied into the import folder, which you can choose in Settings › Library. Fonts dropped on a folder in the sidebar are copied into that folder.";
         import_after: "fontLibrary.importAfter" = "After importing";
         import_activate: "fontLibrary.importActivate" = "Activate imported fonts";
         import_report: "fontLibrary.importReport" = "Show a report after importing";

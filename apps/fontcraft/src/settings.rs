@@ -394,8 +394,8 @@ impl Pages<'_> {
                 RowSpec::new("import.other_silent", words.import_other_silent.as_str(), RowKind::Bool(import.in_library_silent)),
                 RowSpec::new("import.in_library", words.import_other_silent.as_str(), RowKind::CustomRows)
                     .enabled(import.in_library_silent)
-                    .help(words.import_clashes_help.as_str())
                     .keywords("duplicate replace skip"),
+                RowSpec::new("import.clashes_help", words.import_clashes_group.as_str(), RowKind::CustomRows),
             ],
         ))
         .resettable(false)
@@ -449,9 +449,12 @@ impl Pages<'_> {
                     });
                 });
             }
+            "import.clashes_help" => {
+                Text::new(words.import_clashes_help.clone()).shade(Shade::Muted).show(ui);
+            }
             "import.same_place" => {
                 ui.indent(key, |ui| {
-                    RadioGroup::new(words.import_same_silent.clone(), Bind::bound(&mut import.same_place)).show(ui, |ui, _| {
+                    RadioGroup::new(words.import_same_choice.clone(), Bind::bound(&mut import.same_place)).show(ui, |ui, _| {
                         Stack::new().gap(Gap::None).show(ui, |ui, _| {
                             Radio::new(SamePlace::UseExisting).label(words.import_use_existing.clone()).show(ui);
                             Radio::new(SamePlace::ReadAgain).label(words.import_read_again.clone()).show(ui);
@@ -462,7 +465,7 @@ impl Pages<'_> {
             }
             "import.in_library" => {
                 ui.indent(key, |ui| {
-                    RadioGroup::new(words.import_other_silent.clone(), Bind::bound(&mut import.in_library)).show(ui, |ui, _| {
+                    RadioGroup::new(words.import_clash_choice.clone(), Bind::bound(&mut import.in_library)).show(ui, |ui, _| {
                         Stack::new().gap(Gap::None).show(ui, |ui, _| {
                             Radio::new(InLibrary::Duplicate).label(words.import_duplicate.clone()).show(ui);
                             Radio::new(InLibrary::UseExisting).label(words.import_use_existing.clone()).show(ui);
