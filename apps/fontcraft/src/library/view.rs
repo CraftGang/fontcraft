@@ -9,14 +9,13 @@ use std::sync::Arc;
 
 use craft::behavior::{DisplayOrder, ItemSource};
 use craft::egui::{Id, Ui};
-use craft::font_manager::Tab;
 use craft::theme::variant::{Emphasis, Tone, Variant};
 use craft::ui::buttons::{Button, Link};
 use craft::ui::contract::{
     Bind, CollectionEvent, Gap, LeadSource, ListDrag, Politeness, Props as _, RowAlign, Show as _, ShowCollection as _, ShowContainer as _,
     SpaceAction, announce,
 };
-use craft::ui::display::{Shade, Text};
+use craft::ui::display::{Divider, Shade, Text};
 use craft::ui::layout_components::{Grid, Row, Stack};
 use craft::ui::notices::{Notice, NoticeAction, NoticeLayout};
 use craft::ui::popover::DropVeil;
@@ -38,6 +37,7 @@ use super::marks_ui::{self, FamilyMarks, Request};
 use super::{Action, DraggedFaces, Library, Place, Problem, Why};
 use crate::fonts::FontsView;
 use crate::prefs::{Layout, SAMPLE_SIZE};
+use crate::remote::Tab;
 use crate::words::LibraryWords;
 
 /// Fills the body with the library's notices and the place the sidebar picked.
@@ -244,8 +244,10 @@ pub(super) fn families(ui: &mut Ui, library: &mut Library, words: &LibraryWords)
         return;
     }
     let columns = super::filters::columns(ui, ui.available_width());
-    Grid::of_columns(columns).fill().show(ui, |ui, _| {
+    Grid::of_columns(columns).gap(Gap::None).fill().show(ui, |ui, _| {
         super::filters::show(ui, library, words);
+        // A line down the body sets the filters apart from the families.
+        Divider::vertical().show(ui);
         Stack::new().fill().show(ui, |ui, _| family_list(ui, library, words));
     });
 }

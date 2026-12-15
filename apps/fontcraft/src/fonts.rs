@@ -1,18 +1,19 @@
-//! The font browser: craft-libs' Fonts panel over the installed fonts and the suite's font store.
+//! The font browser: the Fonts panel (`remote`) over the installed fonts and the suite's font store.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use craft::egui::{Context, Ui};
+use craft::font_manager::Catalog;
 use craft::font_manager::craft_font_catalog::Watch;
 use craft::font_manager::store::{Installer, NoStore, StoreError, SuiteStore};
-use craft::font_manager::{Catalog, FontsPanel, FontsPanelView, Options, Tab};
 use craft::font_store::{Family as IndexFamily, Index, Network};
 use craft_font_library::traits::script_codes;
 use craft_font_library::{Category, ClassHints, FamilyKey};
 
 use crate::library::Place;
 use crate::library::sources::Collection;
+use crate::remote::{FontsPanel, FontsPanelView, Options, Tab};
 use crate::settings::OnlineStore;
 
 /// How often the catalog looks for fonts another Craft app installed or removed.

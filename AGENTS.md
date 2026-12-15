@@ -72,9 +72,9 @@ No Tauri, Electron or webview shells.
 
 Shared code lives in [craft-libs](https://github.com/storytold/craft-libs); its
 `docs/craft-framework.md` (sections 2.2 and 3.5) describes how an app hosts the framework. The
-font browser is craft-libs' `craft-font-manager` crate (`FontsPanel`), which ArtCraft Launcher
-also shows. Changes to the panel, its strings, the download consent or its tests go to
-craft-libs (`crates/font-manager`).
+font browser (`FontsPanel`, in `src/remote/`) is the app's own; it takes the indexes, the font
+store interface, the axis sliders and its Find command (`FontsCommand`) from craft-libs'
+`craft-font-manager` crate.
 
 ```text
 apps/fontcraft             package fontcraft, binary fontcraft
@@ -83,6 +83,9 @@ apps/fontcraft             package fontcraft, binary fontcraft
   src/app.rs               FontCraft (ShellApp): the Host, settings, appearance, and the AppShell
                            over the Views
   src/fonts.rs             FontsView: FontsPanel over the font catalog and the suite's font store
+  src/remote/              FontsPanel: the Google Fonts and Noto browser, its details sheet,
+                           download consent, install jobs and preview subsets; its own ja and ar rows
+                           (catalogs/, `CATALOGS`) and its tests (tests.rs)
   src/library/             the library in the window: state and actions (mod.rs), commands,
                            top bar (topbar.rs), panes (layout.rs),
                            sidebar, body (view.rs), filter column (filters.rs), rows and cards

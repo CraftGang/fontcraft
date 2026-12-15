@@ -160,8 +160,7 @@ cd fontcraft
 cargo run -p fontcraft --release
 ```
 
-The interface is craft-libs' Fonts panel (`craft-font-manager` crate); this repository is the app
-around it. Optional build inputs, absolute paths to local checkouts:
+Optional build inputs, absolute paths to local checkouts:
 
 | Variable | Effect |
 |---|---|

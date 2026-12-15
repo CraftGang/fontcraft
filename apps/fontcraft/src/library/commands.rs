@@ -3,7 +3,6 @@
 //! [`Library::run`] after the pass that fired them.
 
 use craft::egui::Context;
-use craft::font_manager::FontsCommand;
 use craft::font_manager::glyphs::GlyphCell;
 use craft::ui::contract::{CommandSet, Tracked};
 use craft::ui::runtime::commands::{CommandState, CommandStates, FireSource, fire};
@@ -20,6 +19,7 @@ use super::smart_ui::Ask;
 use super::view::{SIZE_STEP, SIZES};
 use super::{Action, Library, Place};
 use crate::prefs::{Layout, SAMPLE_SIZE};
+use crate::remote::FontsCommand;
 use crate::words::LibraryWords;
 
 /// The library's commands.
