@@ -123,27 +123,28 @@ pub fn duplicates(snapshot: &Snapshot) -> Vec<Duplicate> {
     list
 }
 
-/// Every copy of `list` but each font's oldest: a file that is some font's oldest copy stays
-/// unticked.
+/// Every copy of `list` that is on disk but each font's oldest one that is: a file that is some
+/// font's oldest copy stays unticked. A copy whose file is gone, in a folder that was deleted,
+/// renamed or unplugged, is neither ticked nor kept.
 pub fn all_but_oldest(list: &[Duplicate]) -> BTreeSet<PathBuf> {
-    let kept: BTreeSet<&Path> = list.iter().filter_map(|duplicate| duplicate.copies.first()).map(|copy| copy.path.as_path()).collect();
-    list.iter()
-        .flat_map(|duplicate| duplicate.copies.iter().skip(1))
-        .map(|copy| copy.path.clone())
-        .filter(|path| !kept.contains(path.as_path()))
-        .collect()
+    let present: Vec<Vec<&Copy>> = list.iter().map(|duplicate| duplicate.copies.iter().filter(|copy| copy.path.is_file()).collect()).collect();
+    let kept: BTreeSet<&Path> = present.iter().filter_map(|copies| copies.first()).map(|copy| copy.path.as_path()).collect();
+    present.iter().flat_map(|copies| copies.iter().skip(1)).map(|copy| copy.path.clone()).filter(|path| !kept.contains(path.as_path())).collect()
 }
 
 /// The names of the fonts in the files `ticked` that would have no copy left once they are
-/// deleted, installed copies counting as copies that stay.
+/// deleted. A copy stays if it is not ticked and its file is on disk now, installed copies
+/// included; the library keeps listing the files of a folder that is gone.
 pub fn lost(snapshot: &Snapshot, ticked: &BTreeSet<PathBuf>) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for file in snapshot.files.iter().filter(|file| ticked.contains(&file.key.path)) {
         for scanned in &file.faces {
             let Some(face) = snapshot.face(scanned.id) else { continue };
-            let stays = snapshot.copies(face).iter().chain(snapshot.hidden_copies(face)).any(|&copy| {
-                snapshot.file_origin(copy.file).is_some() || snapshot.scanned(copy).is_some_and(|(file, _)| !ticked.contains(&file.key.path))
-            });
+            let stays = snapshot
+                .copies(face)
+                .iter()
+                .chain(snapshot.hidden_copies(face))
+                .any(|&copy| snapshot.scanned(copy).is_some_and(|(file, _)| !ticked.contains(&file.key.path) && file.key.path.is_file()));
             let name = face_name(snapshot, face);
             if !stays && !names.contains(&name) {
                 names.push(name);

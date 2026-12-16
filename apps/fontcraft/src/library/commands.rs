@@ -224,13 +224,13 @@ pub enum LibraryCommand {
     #[command(label = "Duplicate Files…", icon = "copy")]
     ShowDuplicateFiles,
     /// Tick, on the Duplicates page, every copy but each font's oldest.
-    #[command(label = "Tick All but the Oldest Copy", icon = "success")]
+    #[command(modal = "in_dialogs", label = "Tick All but the Oldest Copy", icon = "success")]
     TickDuplicateCopies,
     /// Untick every copy on the Duplicates page.
-    #[command(label = "Untick All Copies", icon = "eraser")]
+    #[command(modal = "in_dialogs", label = "Untick All Copies", icon = "eraser")]
     UntickDuplicateCopies,
     /// Ask to delete the copies ticked on the Duplicates page, for good.
-    #[command(label = "Delete Ticked Copies…", icon = "trash")]
+    #[command(modal = "in_dialogs", label = "Delete Ticked Copies…", icon = "trash")]
     DeleteDuplicateCopies,
     /// Ask for font files and copy them into the standard folder.
     #[command(label = "Import Fonts…", icon = "import")]

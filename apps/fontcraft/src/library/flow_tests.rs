@@ -3775,6 +3775,29 @@ fn deleting_every_copy_of_a_font_is_refused_and_leaves_the_files() {
 }
 
 #[test]
+fn a_copy_whose_file_is_gone_does_not_count_as_one_that_stays() {
+    let (fonts, ledger) = (temp_folder("duplicates-gone"), temp_folder("duplicates-gone-ledger"));
+    let (mut fx, shared, old, new) = library_with_two_copies(&fonts, &ledger);
+    // The older copy's file goes while the library still lists it.
+    std::fs::remove_file(&old).expect("the older copy is removed");
+    {
+        let mut held = shared.borrow_mut();
+        let library = held.as_mut().expect("open");
+        let list = library.duplicates();
+        assert!(duplicates::all_but_oldest(&list).is_empty(), "the only file on disk is not ticked: {list:?}");
+        library.ask(Action::DeleteCopies(vec![new.clone()]));
+    }
+    fx.settle();
+    fx.settle();
+
+    assert!(new.is_file(), "the only copy on disk stays");
+    let held = shared.borrow();
+    let outcome = held.as_ref().expect("open").duplicates.outcome.clone().expect("the page says why");
+    assert_eq!(outcome.deleted, 0, "nothing is deleted");
+    assert!(outcome.refused.is_some_and(|why| why.contains("last copy")), "the reason names the last copy");
+}
+
+#[test]
 fn deleting_a_file_outside_the_library_is_refused_and_deletes_nothing() {
     let (fonts, ledger, other) =
         (temp_folder("duplicates-outside"), temp_folder("duplicates-outside-ledger"), temp_folder("duplicates-outside-other"));
@@ -3799,9 +3822,10 @@ fn the_duplicates_page_asks_before_deleting_naming_each_file_and_cancel_deletes_
     open_settings_page(&mut fx, &shared, "Duplicates");
     let tick = fx.by_label("Tick All but the Oldest Copy").unwrap_or_else(|| panic!("the page offers to tick: {:?}", seen(&fx)));
     fx.click(&tick).settle();
+    run_fired(&mut fx, &shared);
     let delete = fx.by_label("Delete 1 Ticked File…").unwrap_or_else(|| panic!("the delete button counts the ticked file: {:?}", seen(&fx)));
     fx.click(&delete).settle();
-    fx.settle();
+    run_fired(&mut fx, &shared);
 
     assert!(on_screen(&fx, "Delete 1 duplicate font file?"), "the confirmation asks: {:?}", seen(&fx));
     let path = new.display().to_string();
