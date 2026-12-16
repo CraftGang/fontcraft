@@ -33,7 +33,7 @@ use skrifa::raw::TableProvider as _;
 use super::activation::{Setup, Target};
 use super::commands::{Commands, LibraryCommand};
 use super::marks_ui::{Edit, Mark, Request};
-use super::{Action, Library, Place, Problem, compare, details, layout, sidebar, view};
+use super::{Action, Library, Place, Problem, compare, details, duplicates, layout, sidebar, view};
 use crate::prefs::{DetailsTab, FeatureSample, Layout, Prefs, ScrollSpeed, TestLayout, VariableSample};
 use crate::words::LibraryWords;
 
@@ -3720,4 +3720,146 @@ fn a_collection_of_installed_fonts_has_a_filled_dot_in_a_dark_tone_that_says_the
     let (filled, ring) = (dot_inks(&mut fx, "Activate Installed"), dot_inks(&mut fx, "Activate Empty"));
     assert!(!filled.is_empty() && !ring.is_empty(), "both dots are painted");
     assert_ne!(filled, ring, "the installed dot is drawn unlike the empty collection's ring of the same colour");
+}
+
+/// A library over `fonts` with Hack in two files: the one the fixture writes in the folder, and
+/// a copy in its subfolder `New` changed a day later, once the library lists both.
+fn library_with_two_copies(fonts: &TempFolder, ledger: &TempFolder) -> (Fixture, Shared, PathBuf, PathBuf) {
+    let (old, new) = (fonts.0.join("Hack-Regular.ttf"), fonts.0.join("New").join("Hack-Regular.ttf"));
+    std::fs::create_dir_all(new.parent().expect("a folder")).expect("the folder is made");
+    std::fs::write(&new, HACK_REGULAR).expect("a font is written");
+    let day_after = std::time::SystemTime::now() + Duration::from_secs(86_400);
+    std::fs::File::options().write(true).open(&new).and_then(|file| file.set_modified(day_after)).expect("the new copy is dated");
+    let (mut fx, shared) = open_library_with(fonts, ledger, &Arc::new(Fake::default()), Vec::new(), settings());
+    settle_library_until(&mut fx, &shared, |library| {
+        [&old, &new].iter().all(|path| library.snapshot.files.iter().any(|file| file.key.path == **path))
+    });
+    (fx, shared, old, new)
+}
+
+#[test]
+fn deleting_all_but_the_oldest_copy_removes_the_newer_file_and_keeps_the_font() {
+    let (fonts, ledger) = (temp_folder("duplicates"), temp_folder("duplicates-ledger"));
+    let (mut fx, shared, old, new) = library_with_two_copies(&fonts, &ledger);
+    let ticked = {
+        let mut held = shared.borrow_mut();
+        let library = held.as_mut().expect("open");
+        let list = library.duplicates();
+        assert!(list.iter().any(|duplicate| duplicate.copies.len() == 2), "the font is listed with both copies: {list:?}");
+        duplicates::all_but_oldest(&list)
+    };
+    assert_eq!(ticked.iter().collect::<Vec<_>>(), vec![&new], "only the newer copy is ticked");
+    shared.borrow_mut().as_mut().expect("open").ask(Action::DeleteCopies(ticked.into_iter().collect()));
+    settle_library_until(&mut fx, &shared, |library| !library.snapshot.files.iter().any(|file| file.key.path == new));
+
+    assert!(!new.exists(), "the newer copy is deleted");
+    assert!(old.is_file(), "the oldest copy stays");
+    let held = shared.borrow();
+    let library = held.as_ref().expect("open");
+    assert!(library.snapshot.files.iter().any(|file| file.key.path == old), "the library still has the font");
+}
+
+#[test]
+fn deleting_every_copy_of_a_font_is_refused_and_leaves_the_files() {
+    let (fonts, ledger) = (temp_folder("duplicates-all"), temp_folder("duplicates-all-ledger"));
+    let (mut fx, shared, old, new) = library_with_two_copies(&fonts, &ledger);
+    shared.borrow_mut().as_mut().expect("open").ask(Action::DeleteCopies(vec![old.clone(), new.clone()]));
+    fx.settle();
+    fx.settle();
+
+    assert!(old.is_file() && new.is_file(), "both copies stay");
+    let held = shared.borrow();
+    let outcome = held.as_ref().expect("open").duplicates.outcome.clone().expect("the page says why");
+    assert_eq!(outcome.deleted, 0, "nothing is deleted");
+    assert!(outcome.refused.is_some_and(|why| why.contains("last copy")), "the reason names the last copy");
+}
+
+#[test]
+fn a_copy_whose_file_is_gone_does_not_count_as_one_that_stays() {
+    let (fonts, ledger) = (temp_folder("duplicates-gone"), temp_folder("duplicates-gone-ledger"));
+    let (mut fx, shared, old, new) = library_with_two_copies(&fonts, &ledger);
+    // The older copy's file goes while the library still lists it.
+    std::fs::remove_file(&old).expect("the older copy is removed");
+    {
+        let mut held = shared.borrow_mut();
+        let library = held.as_mut().expect("open");
+        let list = library.duplicates();
+        assert!(duplicates::all_but_oldest(&list).is_empty(), "the only file on disk is not ticked: {list:?}");
+        library.ask(Action::DeleteCopies(vec![new.clone()]));
+    }
+    fx.settle();
+    fx.settle();
+
+    assert!(new.is_file(), "the only copy on disk stays");
+    let held = shared.borrow();
+    let outcome = held.as_ref().expect("open").duplicates.outcome.clone().expect("the page says why");
+    assert_eq!(outcome.deleted, 0, "nothing is deleted");
+    assert!(outcome.refused.is_some_and(|why| why.contains("last copy")), "the reason names the last copy");
+}
+
+#[test]
+fn deleting_a_file_outside_the_library_is_refused_and_deletes_nothing() {
+    let (fonts, ledger, other) =
+        (temp_folder("duplicates-outside"), temp_folder("duplicates-outside-ledger"), temp_folder("duplicates-outside-other"));
+    let (mut fx, shared, old, new) = library_with_two_copies(&fonts, &ledger);
+    let stranger = other.0.join("Hack-Regular.ttf");
+    std::fs::write(&stranger, HACK_REGULAR).expect("a font is written");
+    shared.borrow_mut().as_mut().expect("open").ask(Action::DeleteCopies(vec![new.clone(), stranger.clone()]));
+    fx.settle();
+    fx.settle();
+
+    assert!(stranger.is_file() && new.is_file() && old.is_file(), "no file is deleted");
+    let held = shared.borrow();
+    let outcome = held.as_ref().expect("open").duplicates.outcome.clone().expect("the page says why");
+    assert_eq!(outcome.deleted, 0, "nothing is deleted");
+    assert!(outcome.refused.is_some_and(|why| why.contains(&stranger.display().to_string())), "the reason names the file");
+}
+
+#[test]
+fn the_delete_confirmation_closes_when_nothing_is_ticked_and_stays_closed() {
+    let (fonts, ledger) = (temp_folder("duplicates-untick"), temp_folder("duplicates-untick-ledger"));
+    let (mut fx, shared, old, new) = library_with_two_copies(&fonts, &ledger);
+    open_settings_page(&mut fx, &shared, "Duplicates");
+    let tick = fx.by_label("Tick All but the Oldest Copy").unwrap_or_else(|| panic!("the page offers to tick: {:?}", seen(&fx)));
+    fx.click(&tick).settle();
+    run_fired(&mut fx, &shared);
+    let delete = fx.by_label("Delete 1 Ticked File…").unwrap_or_else(|| panic!("the delete button counts the ticked file: {:?}", seen(&fx)));
+    fx.click(&delete).settle();
+    run_fired(&mut fx, &shared);
+    assert!(on_screen(&fx, "Delete 1 duplicate font file?"), "the confirmation asks: {:?}", seen(&fx));
+
+    let run = |fx: &mut Fixture, command| {
+        shared.borrow_mut().as_mut().expect("open").run(fx.ctx(), command, FireSource::Key);
+        fx.settle();
+        fx.settle();
+    };
+    run(&mut fx, LibraryCommand::UntickDuplicateCopies);
+    assert!(!on_screen(&fx, "Delete 1 duplicate font file?"), "with nothing ticked the confirmation closes: {:?}", seen(&fx));
+    run(&mut fx, LibraryCommand::TickDuplicateCopies);
+    assert!(!on_screen(&fx, "Delete 1 duplicate font file?"), "ticking again doesn't reopen it: {:?}", seen(&fx));
+    assert!(old.is_file() && new.is_file(), "nothing is deleted");
+}
+
+#[test]
+fn the_duplicates_page_asks_before_deleting_naming_each_file_and_cancel_deletes_nothing() {
+    let (fonts, ledger) = (temp_folder("duplicates-page"), temp_folder("duplicates-page-ledger"));
+    let (mut fx, shared, old, new) = library_with_two_copies(&fonts, &ledger);
+    open_settings_page(&mut fx, &shared, "Duplicates");
+    let tick = fx.by_label("Tick All but the Oldest Copy").unwrap_or_else(|| panic!("the page offers to tick: {:?}", seen(&fx)));
+    fx.click(&tick).settle();
+    run_fired(&mut fx, &shared);
+    let delete = fx.by_label("Delete 1 Ticked File…").unwrap_or_else(|| panic!("the delete button counts the ticked file: {:?}", seen(&fx)));
+    fx.click(&delete).settle();
+    run_fired(&mut fx, &shared);
+
+    assert!(on_screen(&fx, "Delete 1 duplicate font file?"), "the confirmation asks: {:?}", seen(&fx));
+    let path = new.display().to_string();
+    assert!(fx.texts().iter().any(|painted| painted.text == path), "it names the file: {:?}", seen(&fx));
+    assert!(seen(&fx).iter().any(|text| text.contains("permanently")), "it warns the deletion is for good: {:?}", seen(&fx));
+    let cancel = fx.by_label("Cancel").unwrap_or_else(|| panic!("the confirmation can be cancelled: {:?}", seen(&fx)));
+    fx.click(&cancel).settle();
+    fx.settle();
+
+    assert!(!on_screen(&fx, "Delete 1 duplicate font file?"), "the confirmation is closed");
+    assert!(old.is_file() && new.is_file(), "nothing is deleted");
 }
