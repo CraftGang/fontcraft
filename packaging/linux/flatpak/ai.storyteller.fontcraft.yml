@@ -27,9 +27,10 @@ finish-args:
   - --device=dri
   # Font downloads (Google Fonts and Noto, through the suite's font mirror) need the network.
   - --share=network
-  # Fonts. The library installs into the user's font folders, and desktop apps and fontconfig
-  # read them from the host, so those two are writable: xdg-data/fonts (~/.local/share/fonts)
-  # and ~/.fonts. The host's /usr/share/fonts needs no grant: Flatpak already exposes the
+  # Flatpak mounts this host folder at $XDG_DATA_HOME/craft-fonts in the sandbox too.
+  # Craft-only installs share the suite's store without putting fonts on fontconfig's path.
+  - --filesystem=xdg-data/craft-fonts:create
+  # Fonts made available to all apps go in the user's font folders. Flatpak exposes the
   # host's system fonts read-only under /run/host/fonts. Open/Save dialogs and folder choosers
   # (Import Fonts, exports) go through the file-chooser portal, which grants the picked path
   # without broad filesystem access. Home and the rest of the host stay closed.

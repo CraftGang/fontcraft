@@ -81,6 +81,9 @@
   | Windows | `%LOCALAPPDATA%\Craft Fonts` |
   | Linux and the BSDs | `$XDG_DATA_HOME/craft-fonts` (`~/.local/share/craft-fonts`) |
 
+  The FontCraft Flatpak shares the host's `craft-fonts` folder with native Craft apps.
+  Other Flatpak apps need access to that folder to see fonts kept in Craft apps only.
+
   A family can also be made available to every other program on the computer.
 
 The app follows the theme, mode and sizes chosen in any Craft app, and shows its interface in the

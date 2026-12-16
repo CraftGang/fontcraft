@@ -65,6 +65,15 @@ echo "wrote $OUT"
 if [[ "$TEST" = 1 ]]; then
   flatpak install --user -y --noninteractive --reinstall "$OUT"
   flatpak info --user "$APP_ID"
+  # A private store also accepts downloads, but other Craft apps cannot see them.
+  flatpak run --command=sh "$APP_ID" <<'EOF'
+store="$XDG_DATA_HOME/craft-fonts"
+host="${HOST_XDG_DATA_HOME:-$HOME/.local/share}/craft-fonts"
+if ! [ -w "$store" ] || ! [ "$store" -ef "$host" ]; then
+  echo "error: FontCraft cannot write to the shared Craft font store" >&2
+  exit 1
+fi
+EOF
   flatpak run --command=fontcraft "$APP_ID" --version
   flatpak run --command=sh "$APP_ID" -c 'ls /app/share/applications /app/share/metainfo /app/share/icons/hicolor/scalable/apps'
 fi
