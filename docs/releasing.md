@@ -17,7 +17,9 @@ scripts are in `packaging/`.
 3. **Wait for the draft.** When every job has finished (notarization is the slow part), the
    Releases page has a draft `FontCraft v<version>` with every artifact and `SHA256SUMS.txt`.
 4. **Check it.** Install one build per platform and read the job summaries. A `::warning::` means
-   a signing secret was missing and that artifact is unsigned.
+   a signing secret was missing and that artifact is unsigned. The macOS job runs
+   `packaging/macos/verify.sh` on the `.dmg` (signature, hardened runtime, notarization ticket,
+   Gatekeeper) and fails the run when a check fails.
 5. **Publish** the draft in the GitHub UI. Publishing creates the `v<version>` tag. A version with
    a suffix (`0.2.0-rc.1`) is marked as a pre-release.
 
