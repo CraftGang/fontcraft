@@ -757,7 +757,7 @@ impl Pages<'_> {
                 Text::new(words.duplicates_none.clone()).show(ui);
                 // The deletion that left no duplicates still says how it went.
                 if let Some(outcome) = &page.outcome {
-                    outcome_notice(ui, outcome, words, &format);
+                    outcome_notice(ui, outcome, words, format);
                 }
                 return;
             }
@@ -781,7 +781,7 @@ impl Pages<'_> {
                 Notice::new(Tone::Warn, Label::from(text.to_string())).layout(NoticeLayout::Inline).show(ui);
             }
             if let Some(outcome) = &page.outcome {
-                outcome_notice(ui, outcome, words, &format);
+                outcome_notice(ui, outcome, words, format);
             }
             for duplicate in page.list.iter() {
                 Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
