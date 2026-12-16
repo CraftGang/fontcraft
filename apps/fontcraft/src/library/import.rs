@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use craft::behavior::Selection;
 use craft::egui::{Context, Ui};
 use craft::host::Host;
-use craft::i18n::Format;
+use craft::i18n::{DateTime, Format, TimeZone};
 use craft::theme::variant::Tone;
 use craft::ui::choice::{Radio, RadioGroup};
 use craft::ui::contract::{Bind, Gap, Politeness, Props as _, Scroll, Show as _, ShowContainer as _, announce};
@@ -544,6 +544,11 @@ fn copy_file(src: &Path, target: &Path) -> std::io::Result<()> {
     result
 }
 
+/// The day of a moment as `YYYY-MM-DD`, read on the clock the moment was made on.
+fn day_stamp(at: DateTime) -> String {
+    format!("{:04}-{:02}-{:02}", at.date.year, at.date.month, at.date.day)
+}
+
 /// Takes in the result of a copy: the collection or tag gets the fonts, so does the day's import
 /// collection when the settings ask for one, the fonts are queued for activation when the
 /// settings say so, the fonts the user chose to use from the library are selected, and the note
@@ -559,7 +564,7 @@ fn finish(library: &mut Library, words: &LibraryWords, format: &Format, report: 
         library.ask(Action::Marks(Request::Edit(Edit::Add(mark, report.faces.clone()))));
     }
     if prefs.new_collection && !report.faces.is_empty() {
-        let today = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).format("%Y-%m-%d").to_string();
+        let today = day_stamp(DateTime::from_system(std::time::SystemTime::now(), TimeZone::Local));
         let name = words.import_collection_name.fill(&[("date", &today)]).to_string();
         if let Some(id) = day_collection(library, &name) {
             library.ask(Action::Marks(Request::Edit(Edit::Add(Mark::Collection(id), report.faces.clone()))));
@@ -811,5 +816,25 @@ mod tests {
                 "the loop is skipped: {found:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod day_tests {
+    use super::day_stamp;
+    use craft::i18n::{CalendarDate, DateTime, TimeZone};
+
+    /// The moment `hour:minute` UTC on 2026-03-10, read on a clock `offset_hours` ahead of UTC.
+    fn stamp(hour: i64, minute: i64, offset_hours: i64) -> String {
+        let unix = CalendarDate::new(2026, 3, 10).map_or(0, CalendarDate::days) * 86_400 + hour * 3600 + minute * 60;
+        day_stamp(DateTime::from_unix(unix + offset_hours * 3600, TimeZone::Utc))
+    }
+
+    #[test]
+    fn the_day_follows_the_clock_it_is_read_on_not_utc() {
+        assert_eq!(stamp(23, 30, 0), "2026-03-10");
+        assert_eq!(stamp(23, 30, 2), "2026-03-11", "east of UTC the evening is already tomorrow");
+        assert_eq!(stamp(0, 30, -1), "2026-03-09", "west of UTC the first half hour is still yesterday");
+        assert_eq!(stamp(12, 0, -5), "2026-03-10");
     }
 }
