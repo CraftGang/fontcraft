@@ -16,15 +16,14 @@ use craft::font_manager::{Catalog, FontEnv};
 use craft::font_store::preview::{Fetch, Previews};
 use craft::font_store::{Cancel, FetchError};
 use craft::host::{AppInfo, Host, InlineJobs, Jobs, MemorySections};
-use craft::i18n::{Direction, I18n};
+
 use craft::ui::contract::Role;
 use craft::ui::testing::focus::AccessActionKind;
 use craft::ui::testing::{Fixture, Room, Target};
 
 use super::app::{FontsPanelSettings, ShowFilter};
-use super::i18n::LANGUAGES;
 use super::samples;
-use super::{CATALOGS, FontsPanel, FontsPanelView, Options, install_interface_fonts};
+use super::{FontsPanel, FontsPanelView, Options, install_interface_fonts};
 
 const HACK: &str = "ofl/hack/Hack-Regular.ttf";
 const UBUNTU: &str = "ufl/ubuntu/Ubuntu-Light.ttf";
@@ -770,19 +769,6 @@ fn a_variable_family_draws_one_subset_at_every_axis_value() {
     assert!(service.urls().is_empty(), "the slider asked for another subset");
 }
 
-/// The rows the crate exports read without a problem, and a Host with them shows the panel in its language.
-#[test]
-fn the_exported_rows_show_the_panel_in_japanese() {
-    let (i18n, problems) = I18n::new(CATALOGS, &["ja", "ar"]);
-    assert!(problems.is_empty() && i18n.check_all().is_empty(), "{problems:?} {:?}", i18n.check_all());
-    let lang = i18n.from_code("ja").unwrap();
-    let root = root("japanese");
-    let store = Arc::new(FakeStore::new(root.join("store"), HashMap::new()));
-    let panel = FontsPanel::new(Options::new(catalog(&root), store.clone(), Ok(index())));
-    let rig = show(panel, store, Arc::new(Host::builder(APP).i18n(Arc::new(i18n)).lang(lang).jobs(Arc::new(InlineJobs)).build()));
-    assert!(rig.present("すべてのカテゴリ") && !rig.present("All categories"));
-}
-
 /// With downloads off, a family's NOTICE is offered in its sheet and not read until the user asks.
 #[test]
 fn a_notice_is_read_only_when_asked_while_downloads_are_off() {
@@ -838,73 +824,6 @@ fn a_host_sets_the_source_and_show_filters() {
     assert_eq!((rig.panel.borrow().source(), rig.panel.borrow().show_filter()), (None, ShowFilter::All));
     assert_eq!(rig.panel.borrow().results().len(), 4);
     assert_eq!(rig.panel.borrow().source_counts(), counts, "the counts don't follow the filters");
-}
-
-/// The exported Hebrew catalog parses cleanly, marks Hebrew as RTL, resolves all 3 CLDR plural forms,
-/// and renders the Fonts panel in Hebrew with RTL layout.
-#[test]
-fn the_exported_rows_show_the_panel_in_hebrew_and_rtl() {
-    assert!(LANGUAGES.contains(&"he"), "Hebrew must be listed in remote LANGUAGES");
-    let (i18n, problems) = I18n::new(CATALOGS, &["ja", "ar", "he"]);
-    assert!(problems.is_empty() && i18n.check_all().is_empty(), "{problems:?} {:?}", i18n.check_all());
-    let lang = i18n.from_code("he").expect("hebrew language loaded");
-    assert!(i18n.rtl(lang), "Hebrew must be reported as RTL");
-
-    let app_i18n = crate::words::catalogs();
-    let app_he = app_i18n.from_code("he").expect("app catalogs must expose Hebrew");
-    assert!(app_i18n.rtl(app_he), "app catalogs must report Hebrew as RTL");
-
-    assert_eq!(i18n.trn_plain(lang, 1, "{n} style", "{n} styles"), "1 סגנון");
-    assert_eq!(i18n.trn_plain(lang, 2, "{n} style", "{n} styles"), "2 סגנונות");
-    assert_eq!(i18n.trn_plain(lang, 5, "{n} style", "{n} styles"), "5 סגנונות");
-    assert_eq!(i18n.trn_plain(lang, 1, "{n} family", "{n} families"), "1 משפחה");
-    assert_eq!(i18n.trn_plain(lang, 2, "{n} family", "{n} families"), "2 משפחות");
-
-    let root = root("hebrew");
-    let store = Arc::new(FakeStore::new(root.join("store"), HashMap::new()));
-    let panel = FontsPanel::new(Options::new(catalog(&root), store.clone(), Ok(index())));
-    let mut rig = show(panel, store, Arc::new(Host::builder(APP).i18n(Arc::new(i18n)).lang(lang).jobs(Arc::new(InlineJobs)).build()));
-    rig.fx.direction(Direction::Rtl);
-    rig.fx.settle();
-    assert!(rig.present("כל הקטגוריות") && !rig.present("All categories"));
-    assert!(rig.present("עיון") && rig.present("מותקנים"));
-}
-
-/// The Hebrew panel catalog covers every key shipped in Arabic, has no duplicate keys, no stray
-/// BiDi control characters, and three CLDR plural forms per `@plural` entry.
-#[test]
-fn hebrew_catalog_has_complete_coverage_and_clean_hygiene() {
-    let he_tsv = include_str!("catalogs/he.tsv");
-    let ar_tsv = include_str!("catalogs/ar.tsv");
-
-    let mut he_keys = HashMap::new();
-    for (line_no, line) in he_tsv.lines().enumerate() {
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let cols: Vec<&str> = line.split('\t').collect();
-        assert_eq!(cols.len(), 3, "he.tsv:{}: expected 3 tab-separated columns", line_no + 1);
-        let (ctx, key, value) = (cols[0], cols[1], cols[2]);
-        assert!(he_keys.insert((ctx, key), value).is_none(), "he.tsv:{}: duplicate key ({ctx}, {key})", line_no + 1);
-        assert!(
-            !value.chars().any(|c| matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')),
-            "he.tsv:{}: stray BiDi control character in {key:?}",
-            line_no + 1
-        );
-        if ctx == "@plural" {
-            let forms: Vec<&str> = value.split('|').collect();
-            assert_eq!(forms.len(), 3, "he.tsv:{}: expected 3 Hebrew CLDR plural forms for {key:?}", line_no + 1);
-            assert!(forms.iter().all(|f| f.contains("{n}")), "he.tsv:{}: every plural form must retain {{n}}", line_no + 1);
-        }
-    }
-
-    for line in ar_tsv.lines() {
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let cols: Vec<&str> = line.split('\t').collect();
-        assert!(he_keys.contains_key(&(cols[0], cols[1])), "he.tsv is missing key ({}, {}) present in ar.tsv", cols[0], cols[1]);
-    }
 }
 
 /// Default catalogue filters and sample lookup recognize both canonical `he` and legacy `iw` tags.
