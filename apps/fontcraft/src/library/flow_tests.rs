@@ -3816,6 +3816,31 @@ fn deleting_a_file_outside_the_library_is_refused_and_deletes_nothing() {
 }
 
 #[test]
+fn the_delete_confirmation_closes_when_nothing_is_ticked_and_stays_closed() {
+    let (fonts, ledger) = (temp_folder("duplicates-untick"), temp_folder("duplicates-untick-ledger"));
+    let (mut fx, shared, old, new) = library_with_two_copies(&fonts, &ledger);
+    open_settings_page(&mut fx, &shared, "Duplicates");
+    let tick = fx.by_label("Tick All but the Oldest Copy").unwrap_or_else(|| panic!("the page offers to tick: {:?}", seen(&fx)));
+    fx.click(&tick).settle();
+    run_fired(&mut fx, &shared);
+    let delete = fx.by_label("Delete 1 Ticked File…").unwrap_or_else(|| panic!("the delete button counts the ticked file: {:?}", seen(&fx)));
+    fx.click(&delete).settle();
+    run_fired(&mut fx, &shared);
+    assert!(on_screen(&fx, "Delete 1 duplicate font file?"), "the confirmation asks: {:?}", seen(&fx));
+
+    let run = |fx: &mut Fixture, command| {
+        shared.borrow_mut().as_mut().expect("open").run(fx.ctx(), command, FireSource::Key);
+        fx.settle();
+        fx.settle();
+    };
+    run(&mut fx, LibraryCommand::UntickDuplicateCopies);
+    assert!(!on_screen(&fx, "Delete 1 duplicate font file?"), "with nothing ticked the confirmation closes: {:?}", seen(&fx));
+    run(&mut fx, LibraryCommand::TickDuplicateCopies);
+    assert!(!on_screen(&fx, "Delete 1 duplicate font file?"), "ticking again doesn't reopen it: {:?}", seen(&fx));
+    assert!(old.is_file() && new.is_file(), "nothing is deleted");
+}
+
+#[test]
 fn the_duplicates_page_asks_before_deleting_naming_each_file_and_cancel_deletes_nothing() {
     let (fonts, ledger) = (temp_folder("duplicates-page"), temp_folder("duplicates-page-ledger"));
     let (mut fx, shared, old, new) = library_with_two_copies(&fonts, &ledger);

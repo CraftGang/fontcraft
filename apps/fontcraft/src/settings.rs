@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use craft::egui::{Ui, vec2};
 use craft::font_manager::store::{Installer, PREVIEW_SERVICE_ENV, PreviewServiceSource, StoreError};
-use craft::i18n::{DateStyle, DateTime, TimeZone};
+use craft::i18n::{DateStyle, DateTime, Format, TimeZone};
 use craft::settings::SharedSettings;
 use craft::theme::Mode;
 use craft::theme::Variant;
@@ -237,8 +237,12 @@ impl DuplicatesPage {
         let listed: BTreeSet<&PathBuf> = list.iter().flat_map(|duplicate| duplicate.copies.iter().map(|copy| &copy.path)).collect();
         library.duplicates.ticked.retain(|path| listed.contains(path));
         let ticked = library.duplicates.ticked.clone();
+        // With nothing ticked the confirmation closes, and ticking copies again doesn't reopen it.
+        if ticked.is_empty() {
+            library.duplicates.confirming = false;
+        }
         let lost = library.lost_copies(&ticked);
-        let (outcome, confirming) = (library.duplicates.outcome.clone(), library.duplicates.confirming && !ticked.is_empty());
+        let (outcome, confirming) = (library.duplicates.outcome.clone(), library.duplicates.confirming);
         DuplicatesPage { list, ticked, lost, outcome, confirming }
     }
 }
@@ -719,6 +723,24 @@ impl PreferencesModel for Pages<'_> {
     }
 }
 
+/// How the last deletion went: what it deleted and each file that stayed, or why it was refused.
+fn outcome_notice(ui: &mut Ui, outcome: &Outcome, words: &LibraryWords, format: &Format) {
+    let failed: Vec<Label> = outcome
+        .failed
+        .iter()
+        .map(|(file, error)| {
+            Label::from(words.duplicates_failed.fill(&[("file", file.display().to_string().as_str()), ("error", error.as_str())]).to_string())
+        })
+        .collect();
+    let n = outcome.deleted as u64;
+    let (tone, text) = match &outcome.refused {
+        Some(why) => (Tone::Bad, Label::from(why.clone())),
+        None if failed.is_empty() => (Tone::Good, Label::from(words.duplicates_deleted.text(n, &format.integer(n)))),
+        None => (Tone::Warn, Label::from(words.duplicates_deleted.text(n, &format.integer(n)))),
+    };
+    Notice::new(tone, text).layout(NoticeLayout::Inline).lines(failed).show(ui);
+}
+
 impl Pages<'_> {
     /// The Duplicates page: what it lists, the buttons that tick copies and delete the ticked
     /// ones, why they can't be deleted or how the last deletion went, then each font with its
@@ -733,6 +755,10 @@ impl Pages<'_> {
             Text::new(words.duplicates_intro.clone()).shade(Shade::Muted).show(ui);
             if page.list.is_empty() {
                 Text::new(words.duplicates_none.clone()).show(ui);
+                // The deletion that left no duplicates still says how it went.
+                if let Some(outcome) = &page.outcome {
+                    outcome_notice(ui, outcome, words, &format);
+                }
                 return;
             }
             let fonts = page.list.len() as u64;
@@ -755,22 +781,7 @@ impl Pages<'_> {
                 Notice::new(Tone::Warn, Label::from(text.to_string())).layout(NoticeLayout::Inline).show(ui);
             }
             if let Some(outcome) = &page.outcome {
-                let failed: Vec<Label> = outcome
-                    .failed
-                    .iter()
-                    .map(|(file, error)| {
-                        Label::from(
-                            words.duplicates_failed.fill(&[("file", file.display().to_string().as_str()), ("error", error.as_str())]).to_string(),
-                        )
-                    })
-                    .collect();
-                let n = outcome.deleted as u64;
-                let (tone, text) = match &outcome.refused {
-                    Some(why) => (Tone::Bad, Label::from(why.clone())),
-                    None if failed.is_empty() => (Tone::Good, Label::from(words.duplicates_deleted.text(n, &format.integer(n)))),
-                    None => (Tone::Warn, Label::from(words.duplicates_deleted.text(n, &format.integer(n)))),
-                };
-                Notice::new(tone, text).layout(NoticeLayout::Inline).lines(failed).show(ui);
+                outcome_notice(ui, outcome, words, &format);
             }
             for duplicate in page.list.iter() {
                 Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
@@ -1025,6 +1036,11 @@ pub fn show(ui: &mut Ui, library: &mut Library, settings: &SharedSettings<Prefs>
         ask.carry_out(library);
     }
     let window = &mut library.activation_ui.settings;
+    // The last deletion's result and the confirmation stay only while the Duplicates page shows.
+    if shown.closed.is_some() || window.state.selected != DUPLICATES {
+        library.duplicates.outcome = None;
+        library.duplicates.confirming = false;
+    }
     if shown.closed.is_some() {
         window.open = false;
         // The next opening reads the store again: another app may change it meanwhile.
