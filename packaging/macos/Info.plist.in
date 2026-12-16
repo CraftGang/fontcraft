@@ -6,6 +6,21 @@
 <dict>
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
+  <!-- UI translations are embedded in Rust; declare them for AppKit's system dialogs.
+       Keep in sync with the interface languages. -->
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>de</string>
+    <string>fr</string>
+    <string>pt-br</string>
+    <string>ja</string>
+    <string>zh-hans</string>
+    <string>zh-hant</string>
+    <string>ar</string>
+    <string>hi</string>
+    <string>he</string>
+    <string>en</string>
+  </array>
   <key>CFBundleDisplayName</key>
   <string>FontCraft</string>
   <key>CFBundleName</key>

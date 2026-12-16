@@ -166,10 +166,11 @@ fn waterfall(ui: &mut Ui, library: &Library, words: &LibraryWords, family: &Fami
                 };
                 let Shown::Ready(font) = loader.shown(cx, &snapshot, face) else { return };
                 let line = Rect::from_min_size(rect.min, craft::egui::vec2(rect.width(), rect.height() / bands));
-                let sample = Sample { features: &features, coords: &coords, covers, ..Sample::new(text, &font, size, DataColor::new(ink.egui())) };
+                let sample =
+                    Sample { features: &features, coords: &coords, covers, inverted, ..Sample::new(text, &font, size, DataColor::new(ink.egui())) };
                 paint_exact(cx, line, sample, SampleAlign::Start);
                 if show_default {
-                    let plain = Sample { covers, ..Sample::new(text, &font, size, DataColor::new(muted.egui())) };
+                    let plain = Sample { covers, inverted, ..Sample::new(text, &font, size, DataColor::new(muted.egui())) };
                     paint_exact(cx, line.translate(craft::egui::vec2(0.0, line.height())), plain, SampleAlign::Start);
                 }
             })

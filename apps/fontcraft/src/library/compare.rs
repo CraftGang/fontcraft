@@ -788,7 +788,7 @@ fn sheet(ui: &mut Ui, library: &mut Library, words: &LibraryWords, pane: bool) {
             let shown = face.map_or(Shown::Unavailable, |face| loader.shown(cx, snapshot, face));
             match shown {
                 Shown::Ready(font) => {
-                    let sample = Sample { features, coords: &coords, ..Sample::new(text, &font, points, DataColor::new(ink.egui())) };
+                    let sample = Sample { features, coords: &coords, inverted, ..Sample::new(text, &font, points, DataColor::new(ink.egui())) };
                     let baselines: Vec<f32> = if columns {
                         let block = lay_out_block(cx, area, sample, align);
                         let clip = area.intersect(cx.painter.clip_rect());

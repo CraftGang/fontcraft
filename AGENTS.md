@@ -78,14 +78,13 @@ store interface, the axis sliders and its Find command (`FontsCommand`) from cra
 
 ```text
 apps/fontcraft             package fontcraft, binary fontcraft
-  build.rs                 craft-i18n catalogs (CRAFT_I18N_DIR), craft-fonts faces (CRAFT_FONTS_DIR)
+  build.rs                 craft-i18n catalogs (CRAFT_I18N_DIR, pinned by craft-i18n.rev), craft-fonts faces (CRAFT_FONTS_DIR)
   src/main.rs              --version, --deactivate-all, window spec and placement, app runner
   src/app.rs               FontCraft (ShellApp): the Host, settings, appearance, and the AppShell
                            over the Views
   src/fonts.rs             FontsView: FontsPanel over the font catalog and the suite's font store
   src/remote/              FontsPanel: the Google Fonts and Noto browser, its details sheet,
-                           download consent, install jobs and preview subsets; its own ja and ar rows
-                           (catalogs/, `CATALOGS`) and its tests (tests.rs)
+                           download consent, install jobs and preview subsets, and its tests (tests.rs)
   src/library/             the library in the window: state and actions (mod.rs), commands,
                            top bar (topbar.rs), panes (layout.rs),
                            sidebar, body (view.rs), filter column (filters.rs), rows and cards
@@ -102,7 +101,7 @@ apps/fontcraft             package fontcraft, binary fontcraft
   src/startup/             Settings › Start-up: starting the app as the user signs in
   src/shortcuts.rs         Help › Keyboard Shortcuts: the window's keymap, read-only, grouped by menu
   src/prefs.rs             Prefs: config.toml through craft-settings
-  src/words.rs             the I18n: craft-i18n's rows joined with the panel's own
+  src/words.rs             the I18n: craft-i18n's rows
 crates/library             craft-font-library: the user's font library, no UI; WOFF and WOFF2
                            files unpacked as they are read (webfont.rs)
 crates/activation          craft-font-activation: making library fonts active, no UI; web fonts

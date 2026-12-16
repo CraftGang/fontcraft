@@ -16,13 +16,14 @@ use craft::font_manager::{Catalog, FontEnv};
 use craft::font_store::preview::{Fetch, Previews};
 use craft::font_store::{Cancel, FetchError};
 use craft::host::{AppInfo, Host, InlineJobs, Jobs, MemorySections};
-use craft::i18n::I18n;
+
 use craft::ui::contract::Role;
 use craft::ui::testing::focus::AccessActionKind;
 use craft::ui::testing::{Fixture, Room, Target};
 
 use super::app::{FontsPanelSettings, ShowFilter};
-use super::{CATALOGS, FontsPanel, FontsPanelView, Options};
+use super::samples;
+use super::{FontsPanel, FontsPanelView, Options, install_interface_fonts};
 
 const HACK: &str = "ofl/hack/Hack-Regular.ttf";
 const UBUNTU: &str = "ufl/ubuntu/Ubuntu-Light.ttf";
@@ -768,19 +769,6 @@ fn a_variable_family_draws_one_subset_at_every_axis_value() {
     assert!(service.urls().is_empty(), "the slider asked for another subset");
 }
 
-/// The rows the crate exports read without a problem, and a Host with them shows the panel in its language.
-#[test]
-fn the_exported_rows_show_the_panel_in_japanese() {
-    let (i18n, problems) = I18n::new(CATALOGS, &["ja", "ar"]);
-    assert!(problems.is_empty() && i18n.check_all().is_empty(), "{problems:?} {:?}", i18n.check_all());
-    let lang = i18n.from_code("ja").unwrap();
-    let root = root("japanese");
-    let store = Arc::new(FakeStore::new(root.join("store"), HashMap::new()));
-    let panel = FontsPanel::new(Options::new(catalog(&root), store.clone(), Ok(index())));
-    let rig = show(panel, store, Arc::new(Host::builder(APP).i18n(Arc::new(i18n)).lang(lang).jobs(Arc::new(InlineJobs)).build()));
-    assert!(rig.present("すべてのカテゴリ") && !rig.present("All categories"));
-}
-
 /// With downloads off, a family's NOTICE is offered in its sheet and not read until the user asks.
 #[test]
 fn a_notice_is_read_only_when_asked_while_downloads_are_off() {
@@ -836,4 +824,44 @@ fn a_host_sets_the_source_and_show_filters() {
     assert_eq!((rig.panel.borrow().source(), rig.panel.borrow().show_filter()), (None, ShowFilter::All));
     assert_eq!(rig.panel.borrow().results().len(), 4);
     assert_eq!(rig.panel.borrow().source_counts(), counts, "the counts don't follow the filters");
+}
+
+/// Default catalogue filters and sample lookup recognize both canonical `he` and legacy `iw` tags.
+#[test]
+fn default_filters_and_samples_support_hebrew_and_legacy_iw() {
+    let file = |path: &str| {
+        format!(r#"{{"path":"{path}","size":1000,"sha256":"{}","style":"normal","weight":400,"axes":[],"postscript":[]}}"#, "0a".repeat(32))
+    };
+    let json = format!(
+        r#"{{"schema":1,"version":"1.0","source":"google/fonts","commit":"45e3d5269e4a17d823f6d84470bc084dc5ae46f6","base_url":"https://cdn.jsdelivr.net/gh/google/fonts@45e3d5269e4a17d823f6d84470bc084dc5ae46f6/","fallback_base_url":"https://raw.githubusercontent.com/google/fonts/45e3d5269e4a17d823f6d84470bc084dc5ae46f6/",
+        "languages":[
+          {{"id":"en_Latn","name":"English","autonym":"English","script":"Latn","population":1000,"historical":false}},
+          {{"id":"he_Hebr","name":"Hebrew","autonym":"עברית","script":"Hebr","population":100,"historical":false}}],
+        "scripts":[{{"id":"Hebr","name":"Hebrew"}},{{"id":"Latn","name":"Latin"}}],
+        "families":[
+          {{"family":"Noto Sans Hebrew","designer":"","categories":["SANS_SERIF"],"languages":[1],"scripts":["Hebr"],"license":"OFL","license_path":null,"files":[{}]}},
+          {{"family":"Ubuntu","designer":"","categories":["SANS_SERIF"],"languages":[0],"scripts":["Latn"],"license":"UFL","license_path":null,"files":[{}]}}]}}"#,
+        file("ofl/notosanshebrew/NotoSansHebrew[wdth,wght].ttf"),
+        file(UBUNTU),
+    );
+    let idx = Index::from_json(json.as_bytes()).unwrap();
+    let root = root("default-filters-hebrew");
+    let store = Arc::new(FakeStore::new(root.join("store"), HashMap::new()));
+    let panel = FontsPanel::new(Options::new(catalog(&root), store.clone(), Ok(idx)));
+    let mut rig = show(panel, store, host_with(Arc::new(MemorySections::default()), Arc::new(InlineJobs)));
+
+    for tag in ["he", "he-IL", "HE_IL", "iw", "iw-IL"] {
+        rig.panel.borrow_mut().use_default_filters(tag);
+        rig.fx.settle();
+        assert_eq!(rig.panel.borrow().results(), ["Noto Sans Hebrew"], "tag {tag:?} should select Hebrew families");
+    }
+
+    let expected = Some("דג סקרן שט בים מאוכזב ולפתע מצא חברה");
+    assert_eq!(samples::for_language("he_Hebr"), expected);
+    assert_eq!(samples::for_language("iw_Hebr"), expected);
+    assert_eq!(samples::for_language("iw-IL"), expected);
+    assert_eq!(samples::for_script("hebr"), expected);
+
+    let ctx = craft::egui::Context::default();
+    install_interface_fonts(&ctx, "he", &[]);
 }

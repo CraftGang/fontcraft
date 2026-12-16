@@ -9,7 +9,7 @@ use craft::behavior::{ColumnWidth, Flow, Mixed};
 use craft::egui::{Rect, Ui};
 use craft::i18n::{Direction, Format};
 use craft::ui::buttons::Link;
-use craft::ui::choice::{Checkbox, Radio, RadioGroup};
+use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Gap, Pad, PaneEdge, Props as _, Scroll, ShellPane, Show as _, ShowContainer as _, Sizing, clicked};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::{Row, Stack};
@@ -23,6 +23,7 @@ use craft_font_library::traits::script_codes;
 use craft_font_library::{Category, FacetCounts, LookCounts, LookRange, Measure, Property, Source, Standing};
 
 use super::Library;
+use crate::filter_rows::{named_in_room, radio_column};
 use crate::prefs::{self, Filters, LibraryView, ShowFonts};
 use crate::words::LibraryWords;
 
@@ -90,9 +91,9 @@ pub(super) fn show(ui: &mut Ui, library: &mut Library, words: &LibraryWords) {
         });
 
         let rows = [
-            (ShowFonts::All, words.status_any.clone(), counts.standing(Standing::Any)),
-            (ShowFonts::Active, words.badge_active.clone(), counts.standing(Standing::Active)),
-            (ShowFonts::Inactive, words.badge_inactive.clone(), counts.standing(Standing::Inactive)),
+            (ShowFonts::All, words.status_any.clone(), u64::from(counts.standing(Standing::Any))),
+            (ShowFonts::Active, words.badge_active.clone(), u64::from(counts.standing(Standing::Active))),
+            (ShowFonts::Inactive, words.badge_inactive.clone(), u64::from(counts.standing(Standing::Inactive))),
         ];
         Section::fixed(words.status_filter.clone()).strength(HeaderStrength::Overline).id_salt("status").show(ui, |ui, _| {
             radio_column(ui, words.status_filter.clone(), format, &mut filters.status, &rows);
@@ -372,20 +373,6 @@ fn rows_of(ui: &mut Ui, mut body: impl FnMut(&mut Ui)) {
     Stack::new().gap(Gap::None).show(ui, |ui, _| body(ui));
 }
 
-/// Shows a row's named control in the room its count leaves, so a long name is cut there (whole in
-/// the control's tooltip) and never reaches the count.
-fn named_in_room(ui: &mut Ui, control: impl FnOnce(&mut Ui)) {
-    let line = Env::of(ui).tokens.typography.get(TypeRole::Caption).line_height;
-    let room = (ui.available_width() - line * COUNT_ROOM).max(0.0);
-    ui.allocate_ui(craft::egui::vec2(room, 0.0), |ui| {
-        ui.set_min_width(room);
-        control(ui);
-    });
-}
-
-/// The room a count takes at a row's end, in lines of caption text.
-const COUNT_ROOM: f32 = 2.5;
-
 /// A check box named `name` that is on while `ticked` holds any of `choice`; ticking it puts
 /// them all in, unticking takes them all out. `count` stands at the row's end and in the box's
 /// description, and a choice that would show nothing greys out unless it is on.
@@ -409,22 +396,4 @@ fn check_row<T: Clone + PartialEq>(ui: &mut Ui, format: &Format, name: &Label, c
     } else if !on && was {
         ticked.retain(|each| !choice.contains(each));
     }
-}
-
-/// A radio group named `label` of `rows`, each a value, its name and how many families it would
-/// show, the number at the row's end and in the radio's description.
-fn radio_column<T: Clone + PartialEq + Send + Sync + 'static>(ui: &mut Ui, label: Label, format: &Format, current: &mut T, rows: &[(T, Label, u32)]) {
-    RadioGroup::new(label, Bind::bound(current)).show(ui, |ui, _| {
-        Stack::new().gap(Gap::None).show(ui, |ui, _| {
-            for (value, name, count) in rows {
-                let count = format.integer(u64::from(*count));
-                Row::new().fill_width().gap(Gap::None).show(ui, |ui, _| {
-                    named_in_room(ui, |ui| {
-                        Radio::new(value.clone()).label(name.clone()).description(count.clone()).show(ui);
-                    });
-                    Text::new(count.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
-                });
-            }
-        });
-    });
 }
