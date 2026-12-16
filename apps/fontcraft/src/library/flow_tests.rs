@@ -1044,13 +1044,13 @@ fn rename_row(fx: &mut Fixture, row: &craft::ui::testing::Target, name: &str) {
 }
 
 #[test]
-fn a_library_folder_shows_with_its_parent_and_renaming_it_shows_its_new_name_until_the_name_is_cleared() {
+fn a_library_folder_shows_by_its_name_alone_and_renaming_it_shows_its_new_name_until_the_name_is_cleared() {
     let (fonts, ledger) = (temp_folder("rename-folder"), temp_folder("rename-folder-ledger"));
     let prefs = settings();
     let (mut fx, _shared) = open_library_with(&fonts, &ledger, &Arc::new(Fake::default()), Vec::new(), prefs.clone());
     let folder = sidebar::folder_name(&fonts.0);
     let (row, own) = sidebar_row(&fx, &folder).unwrap_or_else(|| panic!("the folder is in the sidebar: {:?}", seen(&fx)));
-    assert!(own.len() > folder.len(), "the folder's label names its parent: {own}");
+    assert_eq!(own, folder, "a folder no other shares a name with shows by its name alone, not where it is");
 
     rename_row(&mut fx, &row, "Client work");
     assert_eq!(prefs.lock().get().folders.names.get(&fonts.0).map(String::as_str), Some("Client work"), "the name is in the settings");

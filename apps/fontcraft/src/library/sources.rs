@@ -1,7 +1,8 @@
 //! Where each family and face comes from, by the name a caption shows: the library folder that
 //! holds it, the collection a web download came from, or the system. The names are worked out
 //! once per snapshot, so a frame only looks them up. A library folder's name is the one the user
-//! gave it, else its own name with the parent folders that tell it apart.
+//! gave it, else its own name, with the parent folders that tell it apart from a folder of the
+//! same name.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
@@ -259,14 +260,14 @@ fn face_source(snapshot: &Snapshot, face: &FaceRecord, family: &str, collection:
     }
 }
 
-/// A library folder's label: the name the user gave it, else its own name and the parent folders
-/// that tell it apart from others of that name.
+/// A library folder's label: the name the user gave it, else its own name, with the parent folders
+/// that tell it apart only when another library folder has that name.
 #[derive(Debug, PartialEq, Eq)]
 struct FolderLabel {
     name: String,
     /// The nearest parent folders, as many as no other folder of the same name shares, after "…"
     /// when they don't reach the top: `…/Clients`, or the whole parent path. None for a folder the
-    /// user named, or the top of the file system.
+    /// user named, the top of the file system, or a folder no other shares a name with.
     parent: Option<String>,
 }
 
@@ -280,9 +281,9 @@ impl FolderLabel {
     }
 }
 
-/// The labels of `roots`: the name the user gave a folder in `given`, else the folder's name and
-/// its nearest parent folder; for folders that share a name, the fewest nearest parent folders
-/// that tell each apart from the others.
+/// The labels of `roots`: the name the user gave a folder in `given`, else the folder's name alone;
+/// for folders that share a name, with the fewest nearest parent folders that tell each apart
+/// from the others. Where a folder is shows in Settings › Library and through Show in Folder.
 fn folder_labels(roots: &[PathBuf], given: &BTreeMap<PathBuf, String>) -> Vec<FolderLabel> {
     let names: Vec<String> = roots.iter().map(|root| folder_name(root)).collect();
     let parents: Vec<Vec<&OsStr>> = roots.iter().map(|root| parent_names(root)).collect();
@@ -298,6 +299,9 @@ fn folder_labels(roots: &[PathBuf], given: &BTreeMap<PathBuf, String>) -> Vec<Fo
                 return FolderLabel { name: names[i].clone(), parent: None };
             }
             let others: Vec<usize> = (0..roots.len()).filter(|&j| j != i && names[j] == names[i] && named(&roots[j]).is_none()).collect();
+            if others.is_empty() {
+                return FolderLabel { name: names[i].clone(), parent: None };
+            }
             let own = &parents[i];
             let k = (1..=own.len()).find(|&k| others.iter().all(|&j| tail(&parents[j], k) != tail(own, k))).unwrap_or(own.len());
             let parent = if k >= own.len() {
@@ -359,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn every_folder_label_names_a_parent_folders_that_share_a_name_differ_and_a_given_name_wins() {
+    fn a_folder_label_is_its_name_folders_that_share_a_name_differ_by_a_parent_and_a_given_name_wins() {
         let roots: Vec<PathBuf> =
             ["/work/Clients/fonts", "/work/Personal/fonts", "/archive/Personal/fonts", "/work/Display"].iter().map(PathBuf::from).collect();
         let words = LibraryWords::default();
@@ -369,8 +373,8 @@ mod tests {
         for (i, label) in plain.iter().enumerate() {
             assert!(plain.iter().enumerate().all(|(j, other)| i == j || other != label), "every label is its own: {plain:?}");
         }
-        // A folder alone with its name still shows its parent.
-        assert!(plain[3].starts_with("Display") && plain[3].contains("work"), "{plain:?}");
+        // A folder alone with its name shows the name only, not where it is.
+        assert_eq!(plain[3], "Display", "{plain:?}");
         // The nearest parent alone tells the first apart; the other two need one more.
         assert!(plain[0].contains("Clients") && plain[0].len() < plain[1].len() && plain[0].len() < plain[2].len(), "{plain:?}");
 
