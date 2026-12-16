@@ -2921,7 +2921,6 @@ dependencies = [
 name = "fontcraft"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "craft",
  "craft-font-activation",
  "craft-font-library",
