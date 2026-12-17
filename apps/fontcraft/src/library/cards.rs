@@ -45,6 +45,8 @@ use crate::words::LibraryWords;
 
 /// A list row's sample band, as a multiple of the sample size.
 const LIST_BAND: f32 = 1.6;
+/// How strongly a tag chip is tinted with its colour, under its words.
+const CHIP_TINT: f32 = 0.3;
 /// The most of a row's caption line its source takes.
 const SOURCE_MOST: f32 = 0.4;
 /// The automatic tags that name a family's class: a row's category word stands for them.
@@ -154,8 +156,8 @@ pub(super) struct Card<'a> {
     pub in_tag: bool,
     /// Each family's activation.
     pub activation: &'a ActivationIndex,
-    /// The user's tags, in the sidebar's order.
-    pub user_tags: &'a [(MarkId, String)],
+    /// The user's tags, in the sidebar's order, each with its colour.
+    pub user_tags: &'a [(MarkId, String, Option<StyleColor>)],
     /// Which faces the user's tags hold.
     pub index: &'a MarksIndex,
     /// Where each family comes from.
@@ -179,7 +181,8 @@ impl<'a> Card<'a> {
         let count = u64::from(family.faces.end - family.faces.start);
         let styles = words.styles.text(count, &self.format.integer(count)).to_string();
         let holds = |id: &MarkId| self.index.members(*id).is_some_and(|members| faces.iter().any(|face| members.contains(&face.id)));
-        let chips: Vec<String> = self.user_tags.iter().filter(|(id, _)| holds(id)).map(|(_, name)| name.clone()).collect();
+        let chips: Vec<(String, Option<StyleColor>)> =
+            self.user_tags.iter().filter(|(id, ..)| holds(id)).map(|(_, name, colour)| (name.clone(), *colour)).collect();
         let auto: Vec<&str> = tag_words(family.auto_tags, words).map(Label::as_str).collect();
         let partly = self.marks.is_partial(&family.key).then(|| if self.in_tag { &words.partly_tag } else { &words.partly_collection }.as_str());
         let favourite = self.marks.is_favourite(&family.key);
@@ -210,7 +213,7 @@ impl<'a> Card<'a> {
         detail.extend(source.map(str::to_owned));
         detail.extend(copies.clone());
         detail.extend(missing.clone());
-        detail.extend(chips.iter().cloned());
+        detail.extend(chips.iter().map(|(name, _)| name.clone()));
         detail.extend(auto.iter().map(|word| (*word).to_owned()));
         detail.extend(partly.map(str::to_owned));
         if favourite {
@@ -400,8 +403,8 @@ struct Caption<'a> {
     source: Option<&'a str>,
     /// What joins muted words.
     join: &'a str,
-    /// A row's user tags, as chips.
-    chips: Vec<String>,
+    /// A row's user tags, as chips, each in its tag's colour.
+    chips: Vec<(String, Option<StyleColor>)>,
     partly: Option<&'a str>,
     /// How many characters of the sample text the family can't draw, in words.
     missing: Option<String>,
@@ -536,7 +539,7 @@ impl Caption<'_> {
         if let Some(word) = &self.copies {
             parts.push((Part::Copies, width(word, TypeRole::Caption) + pad + gap));
         }
-        parts.extend(self.chips.iter().enumerate().map(|(at, chip)| (Part::Chip(at), width(chip, TypeRole::Caption) + pad + gap)));
+        parts.extend(self.chips.iter().enumerate().map(|(at, (chip, _))| (Part::Chip(at), width(chip, TypeRole::Caption) + pad + gap)));
         if let Some(word) = self.partly {
             parts.push((Part::Partly, width(word, TypeRole::Caption) + gap));
         }
@@ -564,11 +567,11 @@ impl Caption<'_> {
             line.text(draw, word, TypeRole::Caption, muted, gap, f32::INFINITY);
         }
         if let Some(word) = self.copies.as_deref().filter(|_| kept(Part::Copies)) {
-            line.chip(draw, word, style, gap);
+            line.chip(draw, word, None, style, gap);
         }
-        for (at, chip) in self.chips.iter().enumerate() {
+        for (at, (chip, colour)) in self.chips.iter().enumerate() {
             if kept(Part::Chip(at)) {
-                line.chip(draw, chip, style, gap);
+                line.chip(draw, chip, *colour, style, gap);
             }
         }
         if let Some(word) = self.partly.filter(|_| kept(Part::Partly)) {
@@ -655,15 +658,17 @@ impl Line {
     }
 
     /// Paints `text` next on the line in an outlined chip; a chip that doesn't fit whole is left
-    /// out and ends the line.
-    fn chip(&mut self, draw: &Draw<'_>, text: &str, style: &StyleCx<'_>, gap: f32) {
+    /// out and ends the line. A chip with a `colour` (a tag's) is outlined in it over a tint of it,
+    /// its words in the normal ink so they keep their contrast in every theme.
+    fn chip(&mut self, draw: &Draw<'_>, text: &str, colour: Option<StyleColor>, style: &StyleCx<'_>, gap: f32) {
         if self.full {
             return;
         }
         let tokens = style.tokens;
         let pad = tokens.space.gap.tight;
-        // As quiet as the muted words beside it: muted ink in a container's border.
-        let run = TextRun::new(text).role(TypeRole::Caption).color(style.color(tokens.color.text.muted));
+        // Uncoloured, as quiet as the muted words beside it: muted ink in a container's border.
+        let ink = if colour.is_some() { tokens.color.text.normal } else { tokens.color.text.muted };
+        let run = TextRun::new(text).role(TypeRole::Caption).color(style.color(ink));
         let layout = draw.layout(&run, f32::INFINITY);
         let width = layout.size().x + 2.0 * pad;
         if width > self.left() {
@@ -673,7 +678,14 @@ impl Line {
         let height = layout.size().y + 2.0 * tokens.space.pad.chip;
         let x = self.place(width, gap);
         let rect = Rect::from_min_size(Pos2::new(x, self.centre - height / 2.0), Vec2::new(width, height));
-        draw.stroke(&PaintShape::Rect(rect, UiTokens::corner(tokens.shape.radius.sm)), StrokeWidth::Thin, style.color(tokens.color.line.border));
+        let shape = PaintShape::Rect(rect, UiTokens::corner(tokens.shape.radius.sm));
+        match colour {
+            Some(colour) => {
+                draw.data_fill(&shape, DataColor::new(colour.egui().gamma_multiply(CHIP_TINT)));
+                draw.stroke(&shape, StrokeWidth::Thin, colour);
+            }
+            None => draw.stroke(&shape, StrokeWidth::Thin, style.color(tokens.color.line.border)),
+        }
         let baseline = draw.line_baseline(self.centre, TypeRole::Label);
         draw.galley(Pos2::new(x + pad, baseline - layout.first_baseline), &layout);
     }

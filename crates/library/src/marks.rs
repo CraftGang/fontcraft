@@ -451,7 +451,7 @@ impl MarksStore {
         self.mutate(|d| {
             let id = MarkId::random();
             let t = now();
-            d.tags.push(Tag { id, name, members: Vec::new(), created: t, modified: t });
+            d.tags.push(Tag { id, name, colour: None, members: Vec::new(), created: t, modified: t });
             Ok(id)
         })
     }
@@ -461,6 +461,15 @@ impl MarksStore {
         self.edit_tag(id, |t| {
             let changed = t.name != name;
             t.name = name;
+            changed
+        })
+    }
+
+    /// Gives the tag `id` the palette colour `colour`.
+    pub fn recolour_tag(&mut self, id: MarkId, colour: u8) -> Result<(), MarksError> {
+        self.edit_tag(id, |t| {
+            let changed = t.colour != Some(colour);
+            t.colour = Some(colour);
             changed
         })
     }

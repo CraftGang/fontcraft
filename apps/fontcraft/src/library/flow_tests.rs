@@ -3864,3 +3864,61 @@ fn the_duplicates_page_asks_before_deleting_naming_each_file_and_cancel_deletes_
     assert!(!on_screen(&fx, "Delete 1 duplicate font file?"), "the confirmation is closed");
     assert!(old.is_file() && new.is_file(), "nothing is deleted");
 }
+
+/// The fills of the shapes behind the painted text `text` in the families.
+fn chip_fills(fx: &mut Fixture, text: &str) -> Vec<craft::egui::Color32> {
+    let list = fx.by_label("Font families").unwrap_or_else(|| panic!("the families show: {:?}", seen(fx))).rect;
+    let Some(chip) = fx.texts().iter().find(|painted| painted.text == text && list.contains(painted.rect.center())).map(|painted| painted.rect)
+    else {
+        return Vec::new();
+    };
+    fx.frame_clipped_shapes()
+        .into_iter()
+        .filter_map(|(_, shape)| match shape {
+            craft::egui::Shape::Rect(drawn)
+                if drawn.rect.contains(chip.center()) && drawn.rect.width() < list.width() / 2.0 && drawn.fill.a() > 0 =>
+            {
+                Some(drawn.fill)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_tag_s_colour_menu_recolours_it_and_its_dot_and_its_chip_on_the_family_s_row_take_the_colour() {
+    let (fonts, ledger) = (temp_folder("tag-colour"), temp_folder("tag-colour-ledger"));
+    let (mut fx, shared) = open_library_with(&fonts, &ledger, &Arc::new(Fake::default()), Vec::new(), settings());
+    let id = {
+        let mut held = shared.borrow_mut();
+        let library = held.as_mut().expect("open");
+        let faces = super::view::faces_of(&library.snapshot, &[family(library, "Hack")]);
+        let id = library.marks.create_tag("Eroded").expect("the tag is made");
+        library.marks.add_to_tag(id, &faces).expect("the font is tagged");
+        id
+    };
+    fx.settle();
+    let (dot, chip) = (dot_inks(&mut fx, "Activate Eroded"), chip_fills(&mut fx, "Eroded"));
+    assert!(!dot.is_empty(), "the tag's dot is painted");
+    assert!(!chip.is_empty(), "the family's row shows the tag as a tinted chip: {:?}", seen(&fx));
+
+    let (row, _) = sidebar_row(&fx, "Eroded").unwrap_or_else(|| panic!("the tag is in the sidebar: {:?}", seen(&fx)));
+    let at = row.center();
+    fx.frame(vec![pointer::moved(at), pointer::secondary(at, true)]);
+    fx.frame(vec![pointer::secondary(at, false)]);
+    fx.settle();
+    let colour = menu_item(&fx, "Colour");
+    fx.click(&colour).settle();
+    let current = shared.borrow().as_ref().expect("open").marks.data().tags.iter().find(|t| t.id == id).and_then(|t| t.colour);
+    // A colour other than the tag's own.
+    let pick = if current == Some(2) { "Colour 4" } else { "Colour 3" };
+    let swatch = colour_swatch(&fx, pick).unwrap_or_else(|| panic!("the tag's Colour menu has a tile per colour: {:?}", seen(&fx)));
+    fx.click(&swatch).settle();
+    fx.settle();
+
+    let picked = shared.borrow().as_ref().expect("open").marks.data().tags.iter().find(|t| t.id == id).and_then(|t| t.colour);
+    assert!(picked.is_some() && picked != current, "the tag takes the picked colour: {current:?} → {picked:?}");
+    assert_ne!(dot_inks(&mut fx, "Activate Eroded"), dot, "the tag's dot takes its new colour");
+    let after = chip_fills(&mut fx, "Eroded");
+    assert!(!after.is_empty() && after != chip, "the chip takes its new colour: {chip:?} → {after:?}");
+}

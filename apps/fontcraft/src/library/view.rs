@@ -22,7 +22,7 @@ use craft::ui::popover::DropVeil;
 use craft::ui::runtime::commands::{FireSource, fire};
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::runtime::focus::{self, FocusTarget};
-use craft::ui::style::{StyleCx, TypeRole};
+use craft::ui::style::{StyleColor, StyleCx, TypeRole};
 use craft::ui::tile_grid::{CaptionPlace, CardMark, CardText, ColumnRule, GridZoom, PictureEdge, Tile, TileGrid, TilePartEvent, TileZoom};
 use craft_font_library::traits::{
     TAG_BIG_X_HEIGHT, TAG_BLACKLETTER, TAG_COLOUR, TAG_CONDENSED, TAG_DECORATIVE, TAG_HANDWRITTEN, TAG_HEAVY, TAG_HIGH_CONTRAST, TAG_ITALIC,
@@ -314,7 +314,19 @@ fn family_list(ui: &mut Ui, library: &mut Library, words: &LibraryWords) {
     let in_tag = matches!(shown, View::Tag(_));
     let marks = FamilyMarks::cached(&mut library.marks_cache, &mut library.marks, &shown, &families);
     let activation = Arc::clone(library.activation.index());
-    let user_tags: Vec<(MarkId, String)> = library.marks.data().tags.iter().map(|tag| (tag.id, tag.name.clone())).collect();
+    let colours = marks_ui::palette(ui.ctx());
+    let user_tags: Vec<(MarkId, String, Option<StyleColor>)> = library
+        .marks
+        .data()
+        .tags
+        .iter()
+        .map(|tag| {
+            let colour = marks_ui::mark_colour(&library.marks, marks_ui::Mark::Tag(tag.id))
+                .and_then(|at| colours.get(usize::from(at) % colours.len().max(1)))
+                .map(|(_, colour)| *colour);
+            (tag.id, tag.name.clone(), colour)
+        })
+        .collect();
     let index = library.marks.index();
     let spots = MarkSpots::default();
     let card = Card {
