@@ -32,8 +32,7 @@ use super::view::Families;
 use super::{Action, DraggedFaces, Library, Place, Problem};
 use crate::words::LibraryWords;
 
-/// The colours a collection can have: the theme's categorical series.
-pub const PALETTE: u8 = 8;
+pub use craft_font_library::marks::PALETTE;
 
 /// The id of the sidebar's list, for rename requests.
 pub(super) fn sidebar_list() -> Id {
@@ -155,9 +154,8 @@ pub(super) fn run(library: &mut Library, dialogs: &mut DialogHost, words: &Libra
                 let colour = (library.marks.data().collections.len() % usize::from(PALETTE)) as u8;
                 library.marks.create_collection(words.new_collection_name.as_str(), colour).map(Mark::Collection)
             } else {
-                // The next colour of the palette, kept, so a tag deleted before it doesn't change it.
                 let colour = (library.marks.data().tags.len() % usize::from(PALETTE)) as u8;
-                library.marks.create_tag(words.new_tag_name.as_str()).and_then(|id| library.marks.recolour_tag(id, colour).map(|()| Mark::Tag(id)))
+                library.marks.create_tag(words.new_tag_name.as_str(), colour).map(Mark::Tag)
             };
             if let Some(mark) = changed(library, result) {
                 let added = apply(&mut library.marks, &Edit::Add(mark, faces));
@@ -293,21 +291,23 @@ pub(super) fn ask_rename(library: &mut Library, row: Row) {
     library.marks_ui.rename = Some(row);
 }
 
+/// The place in `colours` and the swatch of palette colour `colour`; a colour past the palette's end wraps around.
+pub(super) fn swatch(colours: &[(Srgba, StyleColor)], colour: u8) -> Option<(usize, StyleColor)> {
+    let at = usize::from(colour) % colours.len().max(1);
+    colours.get(at).map(|&(_, swatch)| (at, swatch))
+}
+
 /// The colours of the palette, from the theme's series: for chips and for menu swatches.
 pub(super) fn palette(ctx: &Context) -> Vec<(Srgba, StyleColor)> {
     StyleCx::with_root(ctx, |cx| cx.tokens.color.data.series.iter().map(|&colour| (Srgba::from(colour), cx.color(colour))).collect())
 }
 
-/// The palette colour of the collection or tag `mark`: the one it was given, or, for a tag made
-/// before tags had colours, the colour of its place among the tags. None for a mark that is gone.
+/// The palette colour of the collection or tag `mark`. None for a mark that is gone.
 pub(super) fn mark_colour(marks: &MarksStore, mark: Mark) -> Option<u8> {
     let data = marks.data();
     match mark {
         Mark::Collection(id) => data.collections.iter().find(|c| c.id == id).map(|c| c.colour),
-        Mark::Tag(id) => {
-            let at = data.tags.iter().position(|t| t.id == id)?;
-            Some(data.tags[at].colour.unwrap_or((at % usize::from(PALETTE)) as u8))
-        }
+        Mark::Tag(id) => data.tags.iter().find(|t| t.id == id).map(|t| t.colour),
         Mark::Favourite => None,
     }
 }
@@ -616,23 +616,10 @@ mod tests {
     }
 
     #[test]
-    fn a_tag_keeps_the_colour_it_was_given_and_tags_made_before_colours_differ_by_their_place() {
-        let mut store = MarksStore::in_memory();
-        // Tags from before tags had colours have none stored.
-        let (first, second) = (store.create_tag("Client").unwrap(), store.create_tag("Retro").unwrap());
-        let (a, b) = (mark_colour(&store, Mark::Tag(first)), mark_colour(&store, Mark::Tag(second)));
-        assert!(a.is_some() && b.is_some() && a != b, "neighbouring tags show different colours: {a:?} {b:?}");
-
-        store.recolour_tag(second, 5).unwrap();
-        store.delete_tag(first).unwrap();
-        assert_eq!(mark_colour(&store, Mark::Tag(second)), Some(5), "a picked colour stays when the tags before it go");
-    }
-
-    #[test]
     fn drops_and_menu_choices_change_the_store() {
         let mut store = MarksStore::in_memory();
         let collection = store.create_collection("Display", 0).unwrap();
-        let tag = store.create_tag("Client").unwrap();
+        let tag = store.create_tag("Client", 0).unwrap();
         let dragged = DraggedFaces(faces(&[1, 2, 3]));
 
         // A drop on a collection adds the faces; a second drop adds none twice.

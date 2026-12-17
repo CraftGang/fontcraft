@@ -322,8 +322,8 @@ fn family_list(ui: &mut Ui, library: &mut Library, words: &LibraryWords) {
         .iter()
         .map(|tag| {
             let colour = marks_ui::mark_colour(&library.marks, marks_ui::Mark::Tag(tag.id))
-                .and_then(|at| colours.get(usize::from(at) % colours.len().max(1)))
-                .map(|(_, colour)| *colour);
+                .and_then(|at| marks_ui::swatch(&colours, at))
+                .map(|(_, colour)| colour);
             (tag.id, tag.name.clone(), colour)
         })
         .collect();

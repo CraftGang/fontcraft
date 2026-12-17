@@ -3893,7 +3893,7 @@ fn a_tag_s_colour_menu_recolours_it_and_its_dot_and_its_chip_on_the_family_s_row
         let mut held = shared.borrow_mut();
         let library = held.as_mut().expect("open");
         let faces = super::view::faces_of(&library.snapshot, &[family(library, "Hack")]);
-        let id = library.marks.create_tag("Eroded").expect("the tag is made");
+        let id = library.marks.create_tag("Eroded", 0).expect("the tag is made");
         library.marks.add_to_tag(id, &faces).expect("the font is tagged");
         id
     };
@@ -3909,14 +3909,14 @@ fn a_tag_s_colour_menu_recolours_it_and_its_dot_and_its_chip_on_the_family_s_row
     fx.settle();
     let colour = menu_item(&fx, "Colour");
     fx.click(&colour).settle();
-    let current = shared.borrow().as_ref().expect("open").marks.data().tags.iter().find(|t| t.id == id).and_then(|t| t.colour);
+    let current = shared.borrow().as_ref().expect("open").marks.data().tags.iter().find(|t| t.id == id).map(|t| t.colour);
     // A colour other than the tag's own.
     let pick = if current == Some(2) { "Colour 4" } else { "Colour 3" };
     let swatch = colour_swatch(&fx, pick).unwrap_or_else(|| panic!("the tag's Colour menu has a tile per colour: {:?}", seen(&fx)));
     fx.click(&swatch).settle();
     fx.settle();
 
-    let picked = shared.borrow().as_ref().expect("open").marks.data().tags.iter().find(|t| t.id == id).and_then(|t| t.colour);
+    let picked = shared.borrow().as_ref().expect("open").marks.data().tags.iter().find(|t| t.id == id).map(|t| t.colour);
     assert!(picked.is_some() && picked != current, "the tag takes the picked colour: {current:?} → {picked:?}");
     assert_ne!(dot_inks(&mut fx, "Activate Eroded"), dot, "the tag's dot takes its new colour");
     let after = chip_fills(&mut fx, "Eroded");

@@ -430,8 +430,7 @@ pub fn show(ui: &mut Ui, library: &mut Library) {
                 if let (Row::View(view), Some(dot)) = (key, shown_rows.dot(item.at)) {
                     // A collection's or a tag's dot is drawn in its colour, which the row shows no other way.
                     let colour = marks_ui::mark_of(key).and_then(|mark| marks_ui::mark_colour(library.marks(), mark)).and_then(|colour| {
-                        let at = usize::from(colour) % colours.len().max(1);
-                        colours.get(at).map(|(_, colour)| (*colour, words.colour_n.fill(&[("n", &format.integer(at as u64 + 1))])))
+                        marks_ui::swatch(&colours, colour).map(|(at, colour)| (colour, words.colour_n.fill(&[("n", &format.integer(at as u64 + 1))])))
                     });
                     let dot = activation_dot(dot, entry.label.as_str(), &words, refused.as_ref(), colour);
                     let (view, pressed) = (view.clone(), &pressed);

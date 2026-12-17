@@ -21,7 +21,7 @@ fn invalid_section_leaves_the_file_untouched() {
     assert!(!why.section_errors.is_empty());
 
     assert!(matches!(store.toggle_favourite(FaceId(1)), Err(MarksError::ReadOnly)));
-    assert!(matches!(store.create_tag("new"), Err(MarksError::ReadOnly)));
+    assert!(matches!(store.create_tag("new", 0), Err(MarksError::ReadOnly)));
     assert!(store.flush().is_err());
     store.tick(Instant::now());
     assert_eq!(store.revision(), 0);
@@ -33,7 +33,7 @@ fn invalid_section_leaves_the_file_untouched() {
     // Starting over keeps the old file aside and gives a writable store.
     store.start_over().unwrap();
     assert!(store.read_only().is_none());
-    store.create_tag("fresh").unwrap();
+    store.create_tag("fresh", 0).unwrap();
     store.flush().unwrap();
     let aside = std::fs::read_dir(&dir).unwrap().any(|e| std::fs::read(e.unwrap().path()).is_ok_and(|b| b == text.as_bytes()));
     assert!(aside);
@@ -45,7 +45,7 @@ fn replaced_face_keeps_its_marks() {
     let mut store = MarksStore::in_memory();
     let (old, new, other) = (FaceId(1), FaceId(2), FaceId(3));
     let collection = store.create_collection("Headings", 4).unwrap();
-    let tag = store.create_tag("Serif").unwrap();
+    let tag = store.create_tag("Serif", 0).unwrap();
     store.add_to_collection(collection, &[other, old]).unwrap();
     store.add_to_tag(tag, &[old]).unwrap();
     store.toggle_favourite(old).unwrap();
@@ -70,9 +70,9 @@ fn a_damaged_file_stays_guarded_in_the_next_session() {
     let file = dir.join("config.toml");
     let backup = recovery::backup_path(&file);
     let mut store = MarksStore::open(&dir);
-    store.create_tag("first").unwrap();
+    store.create_tag("first", 0).unwrap();
     store.flush().unwrap();
-    store.create_tag("second").unwrap();
+    store.create_tag("second", 0).unwrap();
     store.flush().unwrap();
     drop(store);
     let good = std::fs::read(&backup).expect("the second save keeps a backup");
@@ -82,7 +82,7 @@ fn a_damaged_file_stays_guarded_in_the_next_session() {
     for _ in 0..2 {
         let mut store = MarksStore::open(&dir);
         assert!(store.read_only().is_some());
-        assert!(matches!(store.create_tag("lost"), Err(MarksError::ReadOnly)));
+        assert!(matches!(store.create_tag("lost", 0), Err(MarksError::ReadOnly)));
         assert!(store.flush().is_err());
     }
     assert_eq!(std::fs::read(&backup).unwrap(), good, "the backup survives");
@@ -110,5 +110,21 @@ fn faces_two_instances_add_to_one_collection_both_stay() {
     let reopened = MarksStore::open(&dir);
     let members = &reopened.data().collections[0].members;
     assert!(members.contains(&FaceId(1)) && members.contains(&FaceId(2)), "{members:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn tags_stored_without_colours_keep_the_colours_they_showed_when_one_is_deleted() {
+    let dir = temp_dir("old-tags");
+    let tag = |n: u8| format!("[[tags]]\nid = \"00000000-0000-4000-8000-00000000000{n}\"\nname = \"t{n}\"\n\n");
+    std::fs::write(dir.join("config.toml"), format!("schema_version = 1\n\n{}{}{}", tag(1), tag(2), tag(3))).unwrap();
+    let mut store = MarksStore::open(&dir);
+    assert!(store.read_only().is_none(), "a file from before tag colours loads");
+
+    let colours = |store: &MarksStore| store.data().tags.iter().map(|t| (t.id, t.colour)).collect::<Vec<_>>();
+    let before = colours(&store);
+    assert!(before[0].1 != before[1].1 && before[1].1 != before[2].1, "neighbouring tags differ: {before:?}");
+    store.delete_tag(before[0].0).unwrap();
+    assert_eq!(colours(&store), before[1..], "the tags after the deleted one keep their colours");
     std::fs::remove_dir_all(&dir).unwrap();
 }

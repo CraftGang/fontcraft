@@ -547,8 +547,8 @@ fn marks(ui: &mut Ui, library: &mut Library, snapshot: &Snapshot, family: &Famil
     Row::new().wrap(true).gap(Gap::Inline).label(words.details_marks.clone()).show(ui, |ui, _| {
         for (id, name, colour) in &collections {
             let mut chip = Button::new(name.clone()).variant(Variant::look(Emphasis::Soft, Tone::Neutral));
-            if let Some((_, swatch)) = colours.get(usize::from(*colour) % colours.len().max(1)) {
-                chip = chip.icon(IconSpec::svg(IconId::new("circle_filled")).color(*swatch));
+            if let Some((_, swatch)) = marks_ui::swatch(&colours, *colour) {
+                chip = chip.icon(IconSpec::svg(IconId::new("circle_filled")).color(swatch));
             }
             if chip.show(ui).clicked() {
                 open = Some(View::Collection(*id));
@@ -557,8 +557,8 @@ fn marks(ui: &mut Ui, library: &mut Library, snapshot: &Snapshot, family: &Famil
         for (id, name, colour) in &tags {
             // A tag in its colour, as a collection is, but outlined: the secondary look tells it apart.
             let mut chip = Button::new(name.clone()).variant(Variant::SECONDARY);
-            if let Some((_, swatch)) = colour.and_then(|colour| colours.get(usize::from(colour) % colours.len().max(1))) {
-                chip = chip.icon(IconSpec::svg(IconId::new("circle_filled")).color(*swatch));
+            if let Some((_, swatch)) = colour.and_then(|colour| marks_ui::swatch(&colours, colour)) {
+                chip = chip.icon(IconSpec::svg(IconId::new("circle_filled")).color(swatch));
             }
             if chip.show(ui).clicked() {
                 open = Some(View::Tag(*id));
