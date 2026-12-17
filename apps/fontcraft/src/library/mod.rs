@@ -115,6 +115,9 @@ pub enum Action {
     Export(export::Ask),
     /// Ask whether to move the files of these families to the system's Trash, then move them.
     AskTrash(Vec<FamilyKey>),
+    /// Ask whether to activate these faces, more than `activation::ASK_ABOVE` of them at once,
+    /// then activate them.
+    AskActivate(Vec<FaceId>),
     /// Take in what was dropped on the window or picked: folders are added to the library, font
     /// files copied into the standard folder and, with `mark`, added to that collection or tag.
     Import { paths: Vec<PathBuf>, mark: Option<marks_ui::Mark> },
@@ -612,6 +615,7 @@ impl Library {
             sidebar::take_remove_answer(self, &mut answer);
             smart_ui::take_delete_answer(self, &mut answer);
             trash::take_answer(self, &mut answer);
+            activation_ui::take_many_answer(self, &mut answer);
         }
         trash::pump(self, dialogs, words, format);
         duplicates::pump(self, words, format);
@@ -654,6 +658,7 @@ impl Library {
                 Action::Shortcuts => crate::shortcuts::open(&self.repaint, dialogs, words),
                 Action::Export(ask) => export::carry_out(self, host, words, ask),
                 Action::AskTrash(keys) => trash::ask(self, dialogs, words, cancel, format, &keys),
+                Action::AskActivate(faces) => activation_ui::ask_many(self, dialogs, words, cancel, format, faces),
                 Action::Import { paths, mark } => import::begin(self, words, format, paths, mark, None),
                 Action::ImportInto { paths, folder } => import::begin(self, words, format, paths, None, Some(folder)),
                 Action::Print(ask) => print::carry_out(self, host, dialogs, words, ask),

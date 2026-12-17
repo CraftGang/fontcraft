@@ -10,7 +10,9 @@ use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
 use craft::ui::choice::Segmented;
 use craft::ui::contract::{Bind, Entry, Politeness, Scroll, Show as _, ShowContainer as _, announce};
-use craft::ui::dialog::{Dialog, DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
+use craft::ui::dialog::{
+    Dialog, DialogHost, DialogId, DialogResult, DialogStack, PromptAnswer, PromptChoice, StackDialog, StandardPrompt, dialog_id,
+};
 use craft::ui::display::Text;
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::notices::{Notice, NoticeAction, NoticeLayout};
@@ -122,6 +124,36 @@ pub(super) fn pump(library: &mut Library, dialogs: &mut DialogHost, words: &Libr
         }
         (None, _) => library.activation_ui.answered = None,
         (Some(_), _) => {}
+    }
+}
+
+/// The tag of the prompt that asks before many fonts are activated at once: the faces to activate.
+struct ActivateMany(Vec<FaceId>);
+
+/// Asks whether to activate `faces`, more than [`super::activation::ASK_ABOVE`] of them at once.
+/// The count is the fonts that would be turned on; Cancel is the default, so Return doesn't
+/// activate them.
+pub(super) fn ask_many(library: &Library, dialogs: &mut DialogHost, words: &LibraryWords, cancel: &Label, format: &Format, faces: Vec<FaceId>) {
+    let state = library.activation.state();
+    let n = faces.iter().filter(|&&face| !super::activation::wanted(state.face(face))).count() as u64;
+    let shown = format.integer(n);
+    dialogs.open(
+        StandardPrompt::custom(words.activate_many_question.text(n, &shown))
+            .title(words.activate_many_title.clone())
+            .paragraph(words.activate_many_note.clone())
+            .button(PromptChoice::Proceed, words.activate_many_yes.text(n, &shown))
+            .button(PromptChoice::Cancel, cancel.clone())
+            .default_choice(PromptChoice::Cancel)
+            .tag(ActivateMany(faces)),
+    );
+}
+
+/// Activates the fonts the Activate Many Fonts prompt asked about, once the user confirmed it.
+pub(super) fn take_many_answer(library: &mut Library, answer: &mut PromptAnswer) {
+    if answer.choice == PromptChoice::Proceed
+        && let Some(ActivateMany(faces)) = answer.take_tag::<ActivateMany>()
+    {
+        library.activate_confirmed(faces);
     }
 }
 
