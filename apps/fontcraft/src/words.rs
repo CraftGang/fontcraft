@@ -47,6 +47,8 @@ craft::ui::words! {
         unavailable: "fontLibrary.unavailable" = "Unavailable";
         unavailable_notice: count "fontLibrary.unavailableNotice" = "{n} folder can't be reached. Its fonts stay in the library as they were until it is back." | "{n} folders can't be reached. Their fonts stay in the library as they were until they are back.";
         reading: template "fontLibrary.reading" = "Reading fonts: {done} of {total}";
+        rescanning: "fontLibrary.rescanning" = "Rescanning folders…";
+        rescanned: "fontLibrary.rescanned" = "Folders rescanned";
         read_only_title: "fontLibrary.readOnlyTitle" = "Your library data couldn't be read";
         read_only_text: "fontLibrary.readOnlyText" = "Folders, collections, tags and favourites can't be changed until you choose: restore the last backup, or start over with an empty library. The current file is kept beside it.";
         restore_backup: "fontLibrary.restoreBackup" = "Restore Backup";
