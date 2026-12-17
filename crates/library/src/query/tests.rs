@@ -425,7 +425,7 @@ fn cached_results_equal_a_fresh_evaluation_after_random_edits() {
         marks.create_collection(name, 0).unwrap();
     }
     for name in ["clean", "retro", "body text"] {
-        marks.create_tag(name).unwrap();
+        marks.create_tag(name, 0).unwrap();
     }
     let mut generation = 1;
     let mut snapshot = library.snapshot(generation, |_| true);
@@ -542,7 +542,7 @@ fn bench_twenty_thousand_faces() {
     let collection = marks.create_collection("Favourites for posters", 0).unwrap();
     let faces: Vec<FaceId> = snapshot.faces.iter().step_by(7).map(|f| f.id).collect();
     marks.add_to_collection(collection, &faces).unwrap();
-    let tag = marks.create_tag("retro").unwrap();
+    let tag = marks.create_tag("retro", 0).unwrap();
     marks.add_to_tag(tag, &faces[..faces.len() / 2]).unwrap();
     let rules = vec![
         Rule { field: Field::Class, op: Op::Is, value: "sans".into() },

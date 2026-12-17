@@ -216,8 +216,8 @@ impl Walk<'_> {
         if self.stopping() {
             return;
         }
-        let Ok(real) = std::fs::canonicalize(dir) else { return };
-        if !self.seen.insert(real.into()) {
+        let Ok(real_dir) = std::fs::canonicalize(dir) else { return };
+        if !self.seen.insert(real_dir.as_path().into()) {
             return;
         }
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -245,11 +245,15 @@ impl Walk<'_> {
             } else {
                 None
             };
-            let Ok(meta) = std::fs::metadata(&path) else { continue };
+            // A link is followed to what it leads to; any other entry's listing has what it is.
+            let meta = if kind.is_symlink() { std::fs::metadata(&path) } else { entry.metadata() };
+            let Ok(meta) = meta else { continue };
             if meta.is_dir() {
                 items.push((path, true));
             } else if meta.is_file() && (has_font_extension(&path) || suitcase(&path)) {
-                let real = real.or_else(|| std::fs::canonicalize(&path).ok()).unwrap_or_else(|| path.clone());
+                // A file that is no link is where its folder really is: resolving each one is the
+                // slow part of a walk on Windows.
+                let real = real.unwrap_or_else(|| real_dir.join(entry.file_name()));
                 if self.seen.insert(real.into()) {
                     items.push((path, false));
                 }

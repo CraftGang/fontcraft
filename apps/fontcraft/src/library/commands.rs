@@ -655,7 +655,7 @@ impl Library {
                 }
             }
             LibraryCommand::ShowUnfit => self.show_unfit = true,
-            LibraryCommand::Rescan => self.rescan(),
+            LibraryCommand::Rescan => self.rescan_folders(),
             LibraryCommand::SwapColours => {
                 self.view.inverted = !self.view.inverted;
                 self.save_view();

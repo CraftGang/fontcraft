@@ -58,6 +58,10 @@ impl Default for Collection {
 pub struct Tag {
     pub id: MarkId,
     pub name: String,
+    /// An index into the theme's palette, as a collection's colour is. A tag stored before tags had
+    /// colours reads as [`NO_COLOUR`] and is given one when the data is loaded.
+    #[serde(default = "no_colour")]
+    pub colour: u8,
     /// Stored in [`LibraryData`]'s own `members` list.
     #[serde(skip)]
     pub members: Vec<FaceId>,
@@ -65,9 +69,19 @@ pub struct Tag {
     pub modified: Time,
 }
 
+/// The colours a collection or tag can have: the theme's categorical series.
+pub const PALETTE: u8 = 8;
+
+/// What a tag's `colour` reads as when its file has none.
+const NO_COLOUR: u8 = u8::MAX;
+
+fn no_colour() -> u8 {
+    NO_COLOUR
+}
+
 impl Default for Tag {
     fn default() -> Self {
-        Self { id: MarkId(0), name: String::new(), members: Vec::new(), created: 0, modified: 0 }
+        Self { id: MarkId(0), name: String::new(), colour: 0, members: Vec::new(), created: 0, modified: 0 }
     }
 }
 
@@ -300,6 +314,13 @@ impl From<Stored> for LibraryData {
             };
             if !list.contains(&face) {
                 list.push(face);
+            }
+        }
+        // A tag from before tags had colours gets the colour of its place once, so deleting a tag
+        // before it doesn't change the colours of those after it.
+        for (at, tag) in tags.iter_mut().enumerate() {
+            if tag.colour == NO_COLOUR {
+                tag.colour = (at % usize::from(PALETTE)) as u8;
             }
         }
         LibraryData { folders, collections, tags, favourites, smart_filters }

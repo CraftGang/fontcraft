@@ -16,7 +16,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use craft::settings::store::CONFIG_FILE;
 use craft::settings::{LoadReport, Location, OpenOptions, SaveStatus, SettingsError, SettingsStore, TickResult, recovery};
 
-pub use data::{Collection, Field, FolderEntry, LIBRARY_ID, LibraryData, Op, Rule, SmartFilter, Tag, Time};
+pub use data::{Collection, Field, FolderEntry, LIBRARY_ID, LibraryData, Op, PALETTE, Rule, SmartFilter, Tag, Time};
 pub use ids::{BadMarkId, MarkId};
 pub use index::{BITS, FAVOURITE_BIT, MarksIndex};
 
@@ -446,12 +446,12 @@ impl MarksStore {
 
     // Tags
 
-    pub fn create_tag(&mut self, name: &str) -> Result<MarkId, MarksError> {
+    pub fn create_tag(&mut self, name: &str, colour: u8) -> Result<MarkId, MarksError> {
         let name = clean_name(name)?;
         self.mutate(|d| {
             let id = MarkId::random();
             let t = now();
-            d.tags.push(Tag { id, name, members: Vec::new(), created: t, modified: t });
+            d.tags.push(Tag { id, name, colour, members: Vec::new(), created: t, modified: t });
             Ok(id)
         })
     }
@@ -461,6 +461,15 @@ impl MarksStore {
         self.edit_tag(id, |t| {
             let changed = t.name != name;
             t.name = name;
+            changed
+        })
+    }
+
+    /// Gives the tag `id` the palette colour `colour`.
+    pub fn recolour_tag(&mut self, id: MarkId, colour: u8) -> Result<(), MarksError> {
+        self.edit_tag(id, |t| {
+            let changed = t.colour != colour;
+            t.colour = colour;
             changed
         })
     }

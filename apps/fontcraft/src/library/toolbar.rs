@@ -280,7 +280,8 @@ impl Status {
 fn status(library: &mut Library, words: &LibraryWords, format: &Format) -> Status {
     let progress = library.status().progress;
     let exporting = super::export::progress(library, words, format);
-    let busy = progress.is_some() || exporting.is_some();
+    let rescanning = rescanning(library, words);
+    let busy = progress.is_some() || exporting.is_some() || rescanning;
     let (text, fraction) = match (exporting, progress) {
         (Some(export), _) => export,
         (None, Some(p)) => {
@@ -288,9 +289,29 @@ fn status(library: &mut Library, words: &LibraryWords, format: &Format) -> Statu
             let text = words.reading.fill(&[("done", &done), ("total", &total)]).to_string();
             (text, (p.total > 0).then(|| p.done as f32 / p.total as f32))
         }
+        (None, None) if rescanning => (words.rescanning.as_str().to_owned(), None),
         (None, None) => (counts(library, words, format), None),
     };
     Status { text, progress: busy.then_some(fraction), room: widest_counts(library, words, format) }
+}
+
+/// Whether Rescan Folders runs, for the status bar to say so. Its start and end are announced,
+/// as the status bar announces nothing while it shows progress; when it ends, the status bar shows
+/// the counts again.
+fn rescanning(library: &mut Library, words: &LibraryWords) -> bool {
+    if library.rescan_shown.is_none() {
+        return false;
+    }
+    if library.rescan_running() {
+        if !library.rescan_said {
+            library.rescan_said = true;
+            announce(&library.repaint, words.rescanning.as_str().to_owned(), Politeness::Polite);
+        }
+        return true;
+    }
+    library.rescan_shown = None;
+    announce(&library.repaint, words.rescanned.as_str().to_owned(), Politeness::Polite);
+    false
 }
 
 /// The widest counts the library can show: every family shown of every family, every family

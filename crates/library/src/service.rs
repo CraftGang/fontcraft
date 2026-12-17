@@ -143,6 +143,10 @@ struct Shared {
     /// Replacements found and not yet confirmed by the app ([`LibraryService::ack_replaced`]).
     replaced: Mutex<Vec<Replaced>>,
     status: Mutex<Status>,
+    /// Rescans asked for ([`LibraryService::rescan`]) and rescans the worker finished, counted
+    /// since the start: a rescan runs while the second is behind.
+    rescans_asked: AtomicU64,
+    rescans_done: AtomicU64,
     stop: AtomicBool,
 }
 
@@ -223,7 +227,18 @@ impl LibraryService {
     /// Looks at every file now, for changes the system may not have reported (the app calls it
     /// when its window becomes active).
     pub fn rescan(&self) {
-        let _ = self.send.send(Message::Rescan);
+        // Counted before the send, so the worker that takes the message counts it as asked; a
+        // worker that has ended takes none, and the count is taken back.
+        self.shared.rescans_asked.fetch_add(1, Ordering::Relaxed);
+        if self.send.send(Message::Rescan).is_err() {
+            self.shared.rescans_asked.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether a [`LibraryService::rescan`] asked for is still looking through the folders, or
+    /// reading the files that changed. The worker wakes the app when the last one ends.
+    pub fn rescanning(&self) -> bool {
+        self.shared.rescans_done.load(Ordering::Relaxed) < self.shared.rescans_asked.load(Ordering::Relaxed)
     }
 
     /// The library as last published, with the installed fonts.
@@ -375,8 +390,15 @@ impl Worker {
                 Ok(Message::Roots(roots)) => self.set_roots(roots),
                 Ok(Message::Installed(files)) => self.set_installed(files),
                 Ok(Message::Rescan) => {
-                    let all = self.roots.clone();
-                    self.refresh(&all);
+                    // A walk that started after this rescan was asked for has done it already. One
+                    // asked for while this walk runs is done by its own message, after this one.
+                    let asked = self.shared.rescans_asked.load(Ordering::Relaxed);
+                    if self.shared.rescans_done.load(Ordering::Relaxed) < asked {
+                        let all = self.roots.clone();
+                        self.refresh(&all);
+                        self.shared.rescans_done.store(asked, Ordering::Relaxed);
+                        (self.wake)();
+                    }
                 }
                 Ok(Message::Hint(hint)) => self.hint(hint),
                 Ok(Message::ClassHints(hints)) => {
@@ -670,6 +692,7 @@ impl Worker {
 
         let walked: Vec<&PathBuf> = which.iter().filter(|r| !gone.contains(r)).collect();
         let listed: HashSet<&PathBuf> = found.files.iter().collect();
+        let arrived = found.files.iter().any(|path| !self.files.contains_key(path));
         let unavailable = &self.unavailable;
         let before = self.files.len();
         self.files.retain(|path, _| {
@@ -678,6 +701,12 @@ impl Worker {
         if self.files.len() != before {
             self.changed = true;
             self.cache_behind();
+            // Files that went leave the list now, before the look at each file that stayed. When
+            // files arrived too, a font may have moved or been renamed: it leaves with the files
+            // read, so it is not published as gone and back.
+            if !arrived {
+                self.publish();
+            }
         }
         self.recheck(found.files);
     }

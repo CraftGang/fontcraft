@@ -3864,3 +3864,143 @@ fn the_duplicates_page_asks_before_deleting_naming_each_file_and_cancel_deletes_
     assert!(!on_screen(&fx, "Delete 1 duplicate font file?"), "the confirmation is closed");
     assert!(old.is_file() && new.is_file(), "nothing is deleted");
 }
+
+/// The fills of the shapes behind the painted text `text` in the families.
+fn chip_fills(fx: &mut Fixture, text: &str) -> Vec<craft::egui::Color32> {
+    let list = fx.by_label("Font families").unwrap_or_else(|| panic!("the families show: {:?}", seen(fx))).rect;
+    let Some(chip) = fx.texts().iter().find(|painted| painted.text == text && list.contains(painted.rect.center())).map(|painted| painted.rect)
+    else {
+        return Vec::new();
+    };
+    fx.frame_clipped_shapes()
+        .into_iter()
+        .filter_map(|(_, shape)| match shape {
+            craft::egui::Shape::Rect(drawn)
+                if drawn.rect.contains(chip.center()) && drawn.rect.width() < list.width() / 2.0 && drawn.fill.a() > 0 =>
+            {
+                Some(drawn.fill)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_tag_s_colour_menu_recolours_it_and_its_dot_and_its_chip_on_the_family_s_row_take_the_colour() {
+    let (fonts, ledger) = (temp_folder("tag-colour"), temp_folder("tag-colour-ledger"));
+    let (mut fx, shared) = open_library_with(&fonts, &ledger, &Arc::new(Fake::default()), Vec::new(), settings());
+    let id = {
+        let mut held = shared.borrow_mut();
+        let library = held.as_mut().expect("open");
+        let faces = super::view::faces_of(&library.snapshot, &[family(library, "Hack")]);
+        let id = library.marks.create_tag("Eroded", 0).expect("the tag is made");
+        library.marks.add_to_tag(id, &faces).expect("the font is tagged");
+        id
+    };
+    fx.settle();
+    let (dot, chip) = (dot_inks(&mut fx, "Activate Eroded"), chip_fills(&mut fx, "Eroded"));
+    assert!(!dot.is_empty(), "the tag's dot is painted");
+    assert!(!chip.is_empty(), "the family's row shows the tag as a tinted chip: {:?}", seen(&fx));
+
+    let (row, _) = sidebar_row(&fx, "Eroded").unwrap_or_else(|| panic!("the tag is in the sidebar: {:?}", seen(&fx)));
+    let at = row.center();
+    fx.frame(vec![pointer::moved(at), pointer::secondary(at, true)]);
+    fx.frame(vec![pointer::secondary(at, false)]);
+    fx.settle();
+    let colour = menu_item(&fx, "Colour");
+    fx.click(&colour).settle();
+    let current = shared.borrow().as_ref().expect("open").marks.data().tags.iter().find(|t| t.id == id).map(|t| t.colour);
+    // A colour other than the tag's own.
+    let pick = if current == Some(2) { "Colour 4" } else { "Colour 3" };
+    let swatch = colour_swatch(&fx, pick).unwrap_or_else(|| panic!("the tag's Colour menu has a tile per colour: {:?}", seen(&fx)));
+    fx.click(&swatch).settle();
+    fx.settle();
+
+    let picked = shared.borrow().as_ref().expect("open").marks.data().tags.iter().find(|t| t.id == id).map(|t| t.colour);
+    assert!(picked.is_some() && picked != current, "the tag takes the picked colour: {current:?} → {picked:?}");
+    assert_ne!(dot_inks(&mut fx, "Activate Eroded"), dot, "the tag's dot takes its new colour");
+    let after = chip_fills(&mut fx, "Eroded");
+    assert!(!after.is_empty() && after != chip, "the chip takes its new colour: {chip:?} → {after:?}");
+}
+
+/// Hack with its `n`th glyph byte set to `n`: a face of its own, which the library tells apart
+/// from Hack and from the other variants by its tables' checksums.
+fn variant(n: u8) -> Vec<u8> {
+    let be32 = |b: &[u8], at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    let mut font = HACK_REGULAR.to_vec();
+    let tables = u16::from_be_bytes([font[4], font[5]]) as usize;
+    let record = (0..tables).map(|i| 12 + 16 * i).find(|&r| &font[r..r + 4] == b"glyf").expect("a glyf table");
+    let (offset, len) = (be32(&font, record + 8) as usize, be32(&font, record + 12) as usize);
+    font[offset + len / 2] = n;
+    let mut table = font[offset..offset + len].to_vec();
+    table.resize(len.next_multiple_of(4), 0);
+    let sum = table.chunks(4).fold(0u32, |sum, w| sum.wrapping_add(be32(w, 0)));
+    font[record + 4..record + 8].copy_from_slice(&sum.to_be_bytes());
+    font
+}
+
+/// How many library faces activation wants on.
+fn wanted_faces(shared: &Shared) -> usize {
+    let held = shared.borrow();
+    let library = held.as_ref().expect("open");
+    let state = library.activation.state();
+    library.snapshot.faces.iter().filter(|face| super::activation::wanted(state.face(face.id))).count()
+}
+
+#[test]
+fn activating_more_than_fifty_fonts_at_once_asks_first_and_cancel_activates_none() {
+    let (fonts, ledger) = (temp_folder("activate-many"), temp_folder("activate-many-ledger"));
+    let many = std::path::Path::new(&fonts.0).join("Many");
+    std::fs::create_dir_all(&many).expect("the folder is made");
+    for n in 0..60u8 {
+        std::fs::write(many.join(format!("Hack-{n}.ttf")), variant(n)).expect("a font is written");
+    }
+    let (mut fx, shared) = open_library(&fonts, &ledger, &Arc::new(Fake::default()));
+    settle_library_until(&mut fx, &shared, |library| library.snapshot.faces.len() > super::activation::ASK_ABOVE);
+    let activate_all = |shared: &Shared| {
+        shared.borrow_mut().as_mut().expect("open").change_activation(&Target::View(View::All), super::activation::Change::Activate);
+    };
+
+    activate_all(&shared);
+    fx.settle();
+    fx.settle();
+    let asked = seen(&fx);
+    assert!(asked.iter().any(|text| text.contains("fonts at once?")), "the prompt asks before activating them: {asked:?}");
+    assert_eq!(wanted_faces(&shared), 0, "nothing is activated while the prompt asks");
+    let cancel = fx.by_label("Cancel").unwrap_or_else(|| panic!("the prompt can be cancelled: {:?}", seen(&fx)));
+    fx.click(&cancel).settle();
+    fx.settle();
+    assert_eq!(wanted_faces(&shared), 0, "Cancel activates none");
+
+    activate_all(&shared);
+    fx.settle();
+    fx.settle();
+    let faces = shared.borrow().as_ref().expect("open").snapshot.faces.len();
+    let yes = fx.by_label(&format!("Activate {faces} Fonts")).unwrap_or_else(|| panic!("the prompt's button activates them: {:?}", seen(&fx)));
+    fx.click(&yes).settle();
+    fx.settle();
+    assert!(wanted_faces(&shared) > super::activation::ASK_ABOVE, "confirming activates them all");
+}
+
+#[test]
+fn rescan_folders_shows_in_the_status_bar_until_a_deleted_font_has_left_the_list() {
+    let (fonts, ledger) = (temp_folder("rescan-shown"), temp_folder("rescan-shown-ledger"));
+    let (mut fx, shared) = open_library(&fonts, &ledger, &Arc::new(Fake::default()));
+    let hack_listed = |shared: &Shared| {
+        let mut held = shared.borrow_mut();
+        names(held.as_mut().expect("open")).iter().any(|name| name == "Hack")
+    };
+    assert!(hack_listed(&shared));
+    assert!(!on_screen(&fx, "Rescanning folders…"), "nothing says a rescan runs before one is asked for");
+
+    std::fs::remove_file(fonts.0.join("Hack-Regular.ttf")).expect("the font is deleted");
+    shared.borrow_mut().as_mut().expect("open").run(fx.ctx(), LibraryCommand::Rescan, FireSource::Key);
+    fx.settle();
+    assert!(on_screen(&fx, "Rescanning folders…"), "the status bar says the rescan runs: {:?}", seen(&fx));
+
+    settle_library_until(&mut fx, &shared, |library| library.rescan_shown.is_none());
+    assert!(!on_screen(&fx, "Rescanning folders…"), "the status bar shows the counts again once it ends");
+    assert!(!hack_listed(&shared), "the deleted font has left the list once the rescan ends");
+    let mut held = shared.borrow_mut();
+    assert!(names(held.as_mut().expect("open")).iter().any(|name| name == "Ubuntu"), "the font still there stays");
+}

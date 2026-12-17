@@ -32,8 +32,7 @@ use super::view::Families;
 use super::{Action, DraggedFaces, Library, Place, Problem};
 use crate::words::LibraryWords;
 
-/// The colours a collection can have: the theme's categorical series.
-pub const PALETTE: u8 = 8;
+pub use craft_font_library::marks::PALETTE;
 
 /// The id of the sidebar's list, for rename requests.
 pub(super) fn sidebar_list() -> Id {
@@ -84,8 +83,8 @@ pub enum Request {
     Create { collection: bool, faces: Vec<FaceId> },
     /// Give a collection or a tag a new name.
     Rename(Mark, String),
-    /// Give a collection a colour of the palette.
-    Recolour(MarkId, u8),
+    /// Give a collection or a tag a colour of the palette.
+    Recolour(Mark, u8),
     /// Ask whether to delete a collection or a tag, then delete it.
     AskDelete(Mark),
 }
@@ -155,7 +154,8 @@ pub(super) fn run(library: &mut Library, dialogs: &mut DialogHost, words: &Libra
                 let colour = (library.marks.data().collections.len() % usize::from(PALETTE)) as u8;
                 library.marks.create_collection(words.new_collection_name.as_str(), colour).map(Mark::Collection)
             } else {
-                library.marks.create_tag(words.new_tag_name.as_str()).map(Mark::Tag)
+                let colour = (library.marks.data().tags.len() % usize::from(PALETTE)) as u8;
+                library.marks.create_tag(words.new_tag_name.as_str(), colour).map(Mark::Tag)
             };
             if let Some(mark) = changed(library, result) {
                 let added = apply(&mut library.marks, &Edit::Add(mark, faces));
@@ -176,8 +176,12 @@ pub(super) fn run(library: &mut Library, dialogs: &mut DialogHost, words: &Libra
                 changed(library, result);
             }
         }
-        Request::Recolour(id, colour) => {
-            let result = library.marks.recolour_collection(id, colour);
+        Request::Recolour(mark, colour) => {
+            let result = match mark {
+                Mark::Collection(id) => library.marks.recolour_collection(id, colour),
+                Mark::Tag(id) => library.marks.recolour_tag(id, colour),
+                Mark::Favourite => Ok(()),
+            };
             changed(library, result);
         }
         Request::AskDelete(mark) => ask_delete(library, dialogs, words, cancel, format, mark),
@@ -287,9 +291,25 @@ pub(super) fn ask_rename(library: &mut Library, row: Row) {
     library.marks_ui.rename = Some(row);
 }
 
+/// The place in `colours` and the swatch of palette colour `colour`; a colour past the palette's end wraps around.
+pub(super) fn swatch(colours: &[(Srgba, StyleColor)], colour: u8) -> Option<(usize, StyleColor)> {
+    let at = usize::from(colour) % colours.len().max(1);
+    colours.get(at).map(|&(_, swatch)| (at, swatch))
+}
+
 /// The colours of the palette, from the theme's series: for chips and for menu swatches.
 pub(super) fn palette(ctx: &Context) -> Vec<(Srgba, StyleColor)> {
     StyleCx::with_root(ctx, |cx| cx.tokens.color.data.series.iter().map(|&colour| (Srgba::from(colour), cx.color(colour))).collect())
+}
+
+/// The palette colour of the collection or tag `mark`. None for a mark that is gone.
+pub(super) fn mark_colour(marks: &MarksStore, mark: Mark) -> Option<u8> {
+    let data = marks.data();
+    match mark {
+        Mark::Collection(id) => data.collections.iter().find(|c| c.id == id).map(|c| c.colour),
+        Mark::Tag(id) => data.tags.iter().find(|t| t.id == id).map(|t| t.colour),
+        Mark::Favourite => None,
+    }
 }
 
 /// A menu item that does nothing, with the reason as its tooltip, while the data is read-only.
@@ -343,10 +363,7 @@ pub(super) fn sidebar_menu(ui: &mut Ui, library: &mut Library, words: &LibraryWo
         }
         row @ Row::View(View::Collection(_) | View::Tag(_)) => {
             let Some(mark) = mark_of(row) else { return };
-            let current = match mark {
-                Mark::Collection(id) => library.marks.data().collections.iter().find(|c| c.id == id).map(|c| c.colour),
-                _ => None,
-            };
+            let current = mark_colour(&library.marks, mark);
             let colours = palette(ui.ctx());
             let env = Env::of(ui);
             let format = env.format();
@@ -357,16 +374,15 @@ pub(super) fn sidebar_menu(ui: &mut Ui, library: &mut Library, words: &LibraryWo
                 if item(words.rename.clone(), off, words).show(ui).ran {
                     request_rename(ui.ctx(), sidebar_list(), row);
                 }
-                if let Mark::Collection(id) = mark {
-                    let mut picked = None;
-                    Menu::submenu_row(ui, words.colour.clone(), |ui, _| {
-                        let name_of = |at: usize| words.colour_n.fill(&[("n", &format.integer(at as u64 + 1))]);
-                        picked = colour_row(ui, words, &colours, current.unwrap_or(0), off, name_of);
-                    });
-                    if let Some(at) = picked {
-                        asks.push(Request::Recolour(id, at));
-                        menu.request_close();
-                    }
+                // Collections and tags both take a colour.
+                let mut picked = None;
+                Menu::submenu_row(ui, words.colour.clone(), |ui, _| {
+                    let name_of = |at: usize| words.colour_n.fill(&[("n", &format.integer(at as u64 + 1))]);
+                    picked = colour_row(ui, words, &colours, current.unwrap_or(0), off, name_of);
+                });
+                if let Some(at) = picked {
+                    asks.push(Request::Recolour(mark, at));
+                    menu.request_close();
                 }
                 if let Mark::Collection(id) = mark {
                     export_items(ui, library, words, id);
@@ -603,7 +619,7 @@ mod tests {
     fn drops_and_menu_choices_change_the_store() {
         let mut store = MarksStore::in_memory();
         let collection = store.create_collection("Display", 0).unwrap();
-        let tag = store.create_tag("Client").unwrap();
+        let tag = store.create_tag("Client", 0).unwrap();
         let dragged = DraggedFaces(faces(&[1, 2, 3]));
 
         // A drop on a collection adds the faces; a second drop adds none twice.

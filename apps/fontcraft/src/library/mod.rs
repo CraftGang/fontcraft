@@ -70,6 +70,11 @@ const IMPORT_PURPOSE: &str = "library-import";
 /// after `INSTALLED_QUICK`, when the scan is a long one.
 const INSTALLED_WAIT: (Duration, Duration) = (Duration::from_millis(250), Duration::from_secs(1));
 const INSTALLED_QUICK: Duration = Duration::from_secs(10);
+/// How long the status bar shows Rescan Folders at least, so a rescan that finds nothing new is
+/// still seen to happen.
+const RESCAN_SHOWN: Duration = Duration::from_millis(700);
+/// How often the window looks again whether Rescan Folders ended.
+const RESCAN_REPAINT: Duration = Duration::from_millis(100);
 
 /// What the window's body shows: a view of the library, the Fonts panel's catalogue, or the
 /// comparison.
@@ -115,6 +120,9 @@ pub enum Action {
     Export(export::Ask),
     /// Ask whether to move the files of these families to the system's Trash, then move them.
     AskTrash(Vec<FamilyKey>),
+    /// Ask whether to activate these faces, more than `activation::ASK_ABOVE` of them at once,
+    /// then activate them.
+    AskActivate(Vec<FaceId>),
     /// Take in what was dropped on the window or picked: folders are added to the library, font
     /// files copied into the standard folder and, with `mark`, added to that collection or tag.
     Import { paths: Vec<PathBuf>, mark: Option<marks_ui::Mark> },
@@ -232,6 +240,11 @@ pub struct Library {
     problem: Option<Problem>,
     /// Whether the window had the focus last frame.
     focused: bool,
+    /// When the user last asked for Rescan Folders, while the status bar shows it: until the
+    /// rescan ends, and for at least [`RESCAN_SHOWN`], so a quick one is seen too.
+    pub(crate) rescan_shown: Option<Instant>,
+    /// Whether the start of the rescan the status bar shows was announced.
+    pub(crate) rescan_said: bool,
     /// The activation worker and each family's activation summary.
     pub(crate) activation: activation::Activation,
     /// The fonts installed on the system, which the service lists beside the library's.
@@ -364,6 +377,8 @@ impl Library {
             pick: None,
             problem: None,
             focused: true,
+            rescan_shown: None,
+            rescan_said: false,
             activation,
             installed,
             installed_files: None,
@@ -569,6 +584,26 @@ impl Library {
         self.activation.request(craft_font_activation::Request::CheckInstalled);
     }
 
+    /// Rescan Folders: [`Library::rescan`], shown in the status bar until it ends.
+    pub(crate) fn rescan_folders(&mut self) {
+        if self.rescan_shown.is_none() {
+            self.rescan_said = false;
+        }
+        self.rescan_shown = Some(Instant::now());
+        self.rescan();
+    }
+
+    /// Whether the status bar shows that Rescan Folders runs. The window is repainted until it
+    /// ends, as the worker wakes it only when it is done.
+    pub(crate) fn rescan_running(&self) -> bool {
+        let Some(asked) = self.rescan_shown else { return false };
+        let running = self.service.rescanning() || asked.elapsed() < RESCAN_SHOWN;
+        if running {
+            self.repaint.request_repaint_after(RESCAN_REPAINT);
+        }
+        running
+    }
+
     /// Saves the user data now.
     pub fn flush(&mut self) {
         if let Err(e) = self.marks.flush() {
@@ -612,6 +647,7 @@ impl Library {
             sidebar::take_remove_answer(self, &mut answer);
             smart_ui::take_delete_answer(self, &mut answer);
             trash::take_answer(self, &mut answer);
+            activation_ui::take_many_answer(self, &mut answer);
         }
         trash::pump(self, dialogs, words, format);
         duplicates::pump(self, words, format);
@@ -654,6 +690,7 @@ impl Library {
                 Action::Shortcuts => crate::shortcuts::open(&self.repaint, dialogs, words),
                 Action::Export(ask) => export::carry_out(self, host, words, ask),
                 Action::AskTrash(keys) => trash::ask(self, dialogs, words, cancel, format, &keys),
+                Action::AskActivate(faces) => activation_ui::ask_many(self, dialogs, words, cancel, format, faces),
                 Action::Import { paths, mark } => import::begin(self, words, format, paths, mark, None),
                 Action::ImportInto { paths, folder } => import::begin(self, words, format, paths, None, Some(folder)),
                 Action::Print(ask) => print::carry_out(self, host, dialogs, words, ask),
