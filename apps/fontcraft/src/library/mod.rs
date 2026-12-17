@@ -243,6 +243,8 @@ pub struct Library {
     /// When the user last asked for Rescan Folders, while the status bar shows it: until the
     /// rescan ends, and for at least [`RESCAN_SHOWN`], so a quick one is seen too.
     pub(crate) rescan_shown: Option<Instant>,
+    /// Whether the start of the rescan the status bar shows was announced.
+    pub(crate) rescan_said: bool,
     /// The activation worker and each family's activation summary.
     pub(crate) activation: activation::Activation,
     /// The fonts installed on the system, which the service lists beside the library's.
@@ -376,6 +378,7 @@ impl Library {
             problem: None,
             focused: true,
             rescan_shown: None,
+            rescan_said: false,
             activation,
             installed,
             installed_files: None,
@@ -583,6 +586,9 @@ impl Library {
 
     /// Rescan Folders: [`Library::rescan`], shown in the status bar until it ends.
     pub(crate) fn rescan_folders(&mut self) {
+        if self.rescan_shown.is_none() {
+            self.rescan_said = false;
+        }
         self.rescan_shown = Some(Instant::now());
         self.rescan();
     }
