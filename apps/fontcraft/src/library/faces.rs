@@ -56,6 +56,9 @@ pub enum Shown {
 }
 
 /// Loads library faces into the registry, sharing the bytes of each file among its faces.
+/// A face's cut last drawn: its registry key and the characters it holds.
+type LastCut = (String, Arc<CutChars>);
+
 #[derive(Clone, Default)]
 pub struct FaceLoader {
     /// The bytes of the files read, while any face the registry keeps holds them.
@@ -65,7 +68,7 @@ pub struct FaceLoader {
     cut_chars: Arc<Mutex<HashMap<String, Arc<CutChars>>>>,
     /// The registry key and characters of each face's cut last drawn: it stands in while the cut
     /// for a new text loads, so a sample being typed stays on screen.
-    last_cut: Arc<Mutex<HashMap<FaceId, (String, Arc<CutChars>)>>>,
+    last_cut: Arc<Mutex<HashMap<FaceId, LastCut>>>,
     /// The faces found over [`CUT_FACE_MAX`] as a cut was made, so they are not read again.
     too_large: Arc<Mutex<HashSet<FaceId>>>,
 }

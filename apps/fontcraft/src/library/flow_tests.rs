@@ -3921,6 +3921,7 @@ fn a_tag_s_colour_menu_recolours_it_and_its_dot_and_its_chip_on_the_family_s_row
     assert_ne!(dot_inks(&mut fx, "Activate Eroded"), dot, "the tag's dot takes its new colour");
     let after = chip_fills(&mut fx, "Eroded");
     assert!(!after.is_empty() && after != chip, "the chip takes its new colour: {chip:?} → {after:?}");
+}
 
 /// Hack with its `n`th glyph byte set to `n`: a face of its own, which the library tells apart
 /// from Hack and from the other variants by its tables' checksums.
@@ -3979,6 +3980,7 @@ fn activating_more_than_fifty_fonts_at_once_asks_first_and_cancel_activates_none
     fx.click(&yes).settle();
     fx.settle();
     assert!(wanted_faces(&shared) > super::activation::ASK_ABOVE, "confirming activates them all");
+}
 
 #[test]
 fn rescan_folders_shows_in_the_status_bar_until_a_deleted_font_has_left_the_list() {
