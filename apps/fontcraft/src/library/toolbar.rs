@@ -295,13 +295,18 @@ fn status(library: &mut Library, words: &LibraryWords, format: &Format) -> Statu
     Status { text, progress: busy.then_some(fraction), room: widest_counts(library, words, format) }
 }
 
-/// Whether Rescan Folders runs, for the status bar to say so. When it ends, the end is announced
-/// and the status bar shows the counts again.
+/// Whether Rescan Folders runs, for the status bar to say so. Its start and end are announced,
+/// as the status bar announces nothing while it shows progress; when it ends, the status bar shows
+/// the counts again.
 fn rescanning(library: &mut Library, words: &LibraryWords) -> bool {
     if library.rescan_shown.is_none() {
         return false;
     }
     if library.rescan_running() {
+        if !library.rescan_said {
+            library.rescan_said = true;
+            announce(&library.repaint, words.rescanning.as_str().to_owned(), Politeness::Polite);
+        }
         return true;
     }
     library.rescan_shown = None;
