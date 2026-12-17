@@ -399,6 +399,9 @@ pub(crate) fn wanted(state: &FaceState) -> bool {
     )
 }
 
+/// How many fonts one request may turn on before the user is asked to confirm it.
+pub(crate) const ASK_ABOVE: usize = 50;
+
 /// What an activation command acts on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -483,7 +486,24 @@ impl Library {
             Change::Deactivate => false,
             Change::Toggle => !faces.iter().all(|&face| wanted(state.face(face))),
         };
+        // Many fonts turned on at once is asked about first, so a click on a big folder or view
+        // doesn't do it by accident.
+        let newly = faces.iter().filter(|&&face| !wanted(state.face(face))).count();
+        if activate && newly > ASK_ABOVE {
+            self.ask(super::Action::AskActivate(faces));
+            return;
+        }
         self.activation.change(activate, faces);
+    }
+
+    /// Activates `faces` once the user confirmed it: those activation can still change.
+    pub(crate) fn activate_confirmed(&mut self, faces: Vec<FaceId>) {
+        if self.activation.state().refused.is_some() {
+            return;
+        }
+        let state = Arc::clone(&self.activation.state);
+        let faces: Vec<FaceId> = faces.into_iter().filter(|&face| changeable(state.face(face))).collect();
+        self.activation.change(true, faces);
     }
 
     /// Deactivates every face.

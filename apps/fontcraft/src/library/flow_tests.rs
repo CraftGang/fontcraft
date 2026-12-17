@@ -3921,4 +3921,62 @@ fn a_tag_s_colour_menu_recolours_it_and_its_dot_and_its_chip_on_the_family_s_row
     assert_ne!(dot_inks(&mut fx, "Activate Eroded"), dot, "the tag's dot takes its new colour");
     let after = chip_fills(&mut fx, "Eroded");
     assert!(!after.is_empty() && after != chip, "the chip takes its new colour: {chip:?} → {after:?}");
+
+/// Hack with its `n`th glyph byte set to `n`: a face of its own, which the library tells apart
+/// from Hack and from the other variants by its tables' checksums.
+fn variant(n: u8) -> Vec<u8> {
+    let be32 = |b: &[u8], at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    let mut font = HACK_REGULAR.to_vec();
+    let tables = u16::from_be_bytes([font[4], font[5]]) as usize;
+    let record = (0..tables).map(|i| 12 + 16 * i).find(|&r| &font[r..r + 4] == b"glyf").expect("a glyf table");
+    let (offset, len) = (be32(&font, record + 8) as usize, be32(&font, record + 12) as usize);
+    font[offset + len / 2] = n;
+    let mut table = font[offset..offset + len].to_vec();
+    table.resize(len.next_multiple_of(4), 0);
+    let sum = table.chunks(4).fold(0u32, |sum, w| sum.wrapping_add(be32(w, 0)));
+    font[record + 4..record + 8].copy_from_slice(&sum.to_be_bytes());
+    font
+}
+
+/// How many library faces activation wants on.
+fn wanted_faces(shared: &Shared) -> usize {
+    let held = shared.borrow();
+    let library = held.as_ref().expect("open");
+    let state = library.activation.state();
+    library.snapshot.faces.iter().filter(|face| super::activation::wanted(state.face(face.id))).count()
+}
+
+#[test]
+fn activating_more_than_fifty_fonts_at_once_asks_first_and_cancel_activates_none() {
+    let (fonts, ledger) = (temp_folder("activate-many"), temp_folder("activate-many-ledger"));
+    let many = std::path::Path::new(&fonts.0).join("Many");
+    std::fs::create_dir_all(&many).expect("the folder is made");
+    for n in 0..60u8 {
+        std::fs::write(many.join(format!("Hack-{n}.ttf")), variant(n)).expect("a font is written");
+    }
+    let (mut fx, shared) = open_library(&fonts, &ledger, &Arc::new(Fake::default()));
+    settle_library_until(&mut fx, &shared, |library| library.snapshot.faces.len() > super::activation::ASK_ABOVE);
+    let activate_all = |shared: &Shared| {
+        shared.borrow_mut().as_mut().expect("open").change_activation(&Target::View(View::All), super::activation::Change::Activate);
+    };
+
+    activate_all(&shared);
+    fx.settle();
+    fx.settle();
+    let asked = seen(&fx);
+    assert!(asked.iter().any(|text| text.contains("fonts at once?")), "the prompt asks before activating them: {asked:?}");
+    assert_eq!(wanted_faces(&shared), 0, "nothing is activated while the prompt asks");
+    let cancel = fx.by_label("Cancel").unwrap_or_else(|| panic!("the prompt can be cancelled: {:?}", seen(&fx)));
+    fx.click(&cancel).settle();
+    fx.settle();
+    assert_eq!(wanted_faces(&shared), 0, "Cancel activates none");
+
+    activate_all(&shared);
+    fx.settle();
+    fx.settle();
+    let faces = shared.borrow().as_ref().expect("open").snapshot.faces.len();
+    let yes = fx.by_label(&format!("Activate {faces} Fonts")).unwrap_or_else(|| panic!("the prompt's button activates them: {:?}", seen(&fx)));
+    fx.click(&yes).settle();
+    fx.settle();
+    assert!(wanted_faces(&shared) > super::activation::ASK_ABOVE, "confirming activates them all");
 }

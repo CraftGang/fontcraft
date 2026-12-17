@@ -277,6 +277,10 @@ craft::ui::words! {
         act_missing: count "fontLibrary.actMissing" = "{n} active font's file is gone from the library." | "{n} active fonts' files are gone from the library.";
         act_blocked: count "fontLibrary.actBlocked" = "{n} font is blocked: its file is damaged, or it would replace a font the system ships." | "{n} fonts are blocked: their files are damaged, or they would replace fonts the system ships.";
         act_not_found: count "fontLibrary.actNotFound" = "{n} font wasn't found in the library." | "{n} fonts weren't found in the library.";
+        activate_many_title: "fontLibrary.activateManyTitle" = "Activate Many Fonts";
+        activate_many_question: count "fontLibrary.activateManyQuestion" = "Activate {n} font at once?" | "Activate {n} fonts at once?";
+        activate_many_note: "fontLibrary.activateManyNote" = "Every app that lists fonts will load them all, which can make those apps slower to start. You can deactivate them again at any time.";
+        activate_many_yes: count "fontLibrary.activateManyYes" = "Activate {n} Font" | "Activate {n} Fonts";
         act_failed: count "fontLibrary.actFailed" = "{n} font couldn't be activated." | "{n} fonts couldn't be activated.";
         act_error: template "fontLibrary.actError" = "Activation changes couldn't be saved: {error}";
         act_ledger_title: "fontLibrary.actLedgerTitle" = "Activation is read-only";
