@@ -3864,3 +3864,26 @@ fn the_duplicates_page_asks_before_deleting_naming_each_file_and_cancel_deletes_
     assert!(!on_screen(&fx, "Delete 1 duplicate font file?"), "the confirmation is closed");
     assert!(old.is_file() && new.is_file(), "nothing is deleted");
 }
+
+#[test]
+fn rescan_folders_shows_in_the_status_bar_until_a_deleted_font_has_left_the_list() {
+    let (fonts, ledger) = (temp_folder("rescan-shown"), temp_folder("rescan-shown-ledger"));
+    let (mut fx, shared) = open_library(&fonts, &ledger, &Arc::new(Fake::default()));
+    let hack_listed = |shared: &Shared| {
+        let mut held = shared.borrow_mut();
+        names(held.as_mut().expect("open")).iter().any(|name| name == "Hack")
+    };
+    assert!(hack_listed(&shared));
+    assert!(!on_screen(&fx, "Rescanning folders…"), "nothing says a rescan runs before one is asked for");
+
+    std::fs::remove_file(fonts.0.join("Hack-Regular.ttf")).expect("the font is deleted");
+    shared.borrow_mut().as_mut().expect("open").run(fx.ctx(), LibraryCommand::Rescan, FireSource::Key);
+    fx.settle();
+    assert!(on_screen(&fx, "Rescanning folders…"), "the status bar says the rescan runs: {:?}", seen(&fx));
+
+    settle_library_until(&mut fx, &shared, |library| library.rescan_shown.is_none());
+    assert!(!on_screen(&fx, "Rescanning folders…"), "the status bar shows the counts again once it ends");
+    assert!(!hack_listed(&shared), "the deleted font has left the list once the rescan ends");
+    let mut held = shared.borrow_mut();
+    assert!(names(held.as_mut().expect("open")).iter().any(|name| name == "Ubuntu"), "the font still there stays");
+}

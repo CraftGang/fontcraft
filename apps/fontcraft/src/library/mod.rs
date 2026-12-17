@@ -70,6 +70,11 @@ const IMPORT_PURPOSE: &str = "library-import";
 /// after `INSTALLED_QUICK`, when the scan is a long one.
 const INSTALLED_WAIT: (Duration, Duration) = (Duration::from_millis(250), Duration::from_secs(1));
 const INSTALLED_QUICK: Duration = Duration::from_secs(10);
+/// How long the status bar shows Rescan Folders at least, so a rescan that finds nothing new is
+/// still seen to happen.
+const RESCAN_SHOWN: Duration = Duration::from_millis(700);
+/// How often the window looks again whether Rescan Folders ended.
+const RESCAN_REPAINT: Duration = Duration::from_millis(100);
 
 /// What the window's body shows: a view of the library, the Fonts panel's catalogue, or the
 /// comparison.
@@ -232,6 +237,9 @@ pub struct Library {
     problem: Option<Problem>,
     /// Whether the window had the focus last frame.
     focused: bool,
+    /// When the user last asked for Rescan Folders, while the status bar shows it: until the
+    /// rescan ends, and for at least [`RESCAN_SHOWN`], so a quick one is seen too.
+    pub(crate) rescan_shown: Option<Instant>,
     /// The activation worker and each family's activation summary.
     pub(crate) activation: activation::Activation,
     /// The fonts installed on the system, which the service lists beside the library's.
@@ -364,6 +372,7 @@ impl Library {
             pick: None,
             problem: None,
             focused: true,
+            rescan_shown: None,
             activation,
             installed,
             installed_files: None,
@@ -567,6 +576,23 @@ impl Library {
     pub(crate) fn rescan(&mut self) {
         self.service.rescan();
         self.activation.request(craft_font_activation::Request::CheckInstalled);
+    }
+
+    /// Rescan Folders: [`Library::rescan`], shown in the status bar until it ends.
+    pub(crate) fn rescan_folders(&mut self) {
+        self.rescan_shown = Some(Instant::now());
+        self.rescan();
+    }
+
+    /// Whether the status bar shows that Rescan Folders runs. The window is repainted until it
+    /// ends, as the worker wakes it only when it is done.
+    pub(crate) fn rescan_running(&self) -> bool {
+        let Some(asked) = self.rescan_shown else { return false };
+        let running = self.service.rescanning() || asked.elapsed() < RESCAN_SHOWN;
+        if running {
+            self.repaint.request_repaint_after(RESCAN_REPAINT);
+        }
+        running
     }
 
     /// Saves the user data now.
