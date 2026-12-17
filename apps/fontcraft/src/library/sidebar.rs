@@ -428,14 +428,11 @@ pub fn show(ui: &mut Ui, library: &mut Library) {
                 let mut row = ListRow::new(entry.label.clone()).depth(entry.depth);
                 // The dot leads the label, after the indent and the disclosure arrow.
                 if let (Row::View(view), Some(dot)) = (key, shown_rows.dot(item.at)) {
-                    // A collection's dot is drawn in its colour, which the row shows no other way.
-                    let colour = match view {
-                        View::Collection(id) => library.marks().data().collections.iter().find(|c| c.id == *id).and_then(|c| {
-                            let at = usize::from(c.colour) % colours.len().max(1);
-                            colours.get(at).map(|(_, colour)| (*colour, words.colour_n.fill(&[("n", &format.integer(at as u64 + 1))])))
-                        }),
-                        _ => None,
-                    };
+                    // A collection's or a tag's dot is drawn in its colour, which the row shows no other way.
+                    let colour = marks_ui::mark_of(key).and_then(|mark| marks_ui::mark_colour(library.marks(), mark)).and_then(|colour| {
+                        let at = usize::from(colour) % colours.len().max(1);
+                        colours.get(at).map(|(_, colour)| (*colour, words.colour_n.fill(&[("n", &format.integer(at as u64 + 1))])))
+                    });
                     let dot = activation_dot(dot, entry.label.as_str(), &words, refused.as_ref(), colour);
                     let (view, pressed) = (view.clone(), &pressed);
                     row = row.lead_column(LeadColumn::new(Label::Empty).field(dot, move |out| {

@@ -58,6 +58,10 @@ impl Default for Collection {
 pub struct Tag {
     pub id: MarkId,
     pub name: String,
+    /// An index into the theme's palette, as a collection's colour is; none until the user picks one;
+    /// until then the tag takes the colour of its place among the tags.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub colour: Option<u8>,
     /// Stored in [`LibraryData`]'s own `members` list.
     #[serde(skip)]
     pub members: Vec<FaceId>,
@@ -67,7 +71,7 @@ pub struct Tag {
 
 impl Default for Tag {
     fn default() -> Self {
-        Self { id: MarkId(0), name: String::new(), members: Vec::new(), created: 0, modified: 0 }
+        Self { id: MarkId(0), name: String::new(), colour: None, members: Vec::new(), created: 0, modified: 0 }
     }
 }
 

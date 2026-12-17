@@ -84,8 +84,8 @@ pub enum Request {
     Create { collection: bool, faces: Vec<FaceId> },
     /// Give a collection or a tag a new name.
     Rename(Mark, String),
-    /// Give a collection a colour of the palette.
-    Recolour(MarkId, u8),
+    /// Give a collection or a tag a colour of the palette.
+    Recolour(Mark, u8),
     /// Ask whether to delete a collection or a tag, then delete it.
     AskDelete(Mark),
 }
@@ -155,7 +155,9 @@ pub(super) fn run(library: &mut Library, dialogs: &mut DialogHost, words: &Libra
                 let colour = (library.marks.data().collections.len() % usize::from(PALETTE)) as u8;
                 library.marks.create_collection(words.new_collection_name.as_str(), colour).map(Mark::Collection)
             } else {
-                library.marks.create_tag(words.new_tag_name.as_str()).map(Mark::Tag)
+                // The next colour of the palette, kept, so a tag deleted before it doesn't change it.
+                let colour = (library.marks.data().tags.len() % usize::from(PALETTE)) as u8;
+                library.marks.create_tag(words.new_tag_name.as_str()).and_then(|id| library.marks.recolour_tag(id, colour).map(|()| Mark::Tag(id)))
             };
             if let Some(mark) = changed(library, result) {
                 let added = apply(&mut library.marks, &Edit::Add(mark, faces));
@@ -176,8 +178,12 @@ pub(super) fn run(library: &mut Library, dialogs: &mut DialogHost, words: &Libra
                 changed(library, result);
             }
         }
-        Request::Recolour(id, colour) => {
-            let result = library.marks.recolour_collection(id, colour);
+        Request::Recolour(mark, colour) => {
+            let result = match mark {
+                Mark::Collection(id) => library.marks.recolour_collection(id, colour),
+                Mark::Tag(id) => library.marks.recolour_tag(id, colour),
+                Mark::Favourite => Ok(()),
+            };
             changed(library, result);
         }
         Request::AskDelete(mark) => ask_delete(library, dialogs, words, cancel, format, mark),
@@ -292,6 +298,20 @@ pub(super) fn palette(ctx: &Context) -> Vec<(Srgba, StyleColor)> {
     StyleCx::with_root(ctx, |cx| cx.tokens.color.data.series.iter().map(|&colour| (Srgba::from(colour), cx.color(colour))).collect())
 }
 
+/// The palette colour of the collection or tag `mark`: the one it was given, or, for a tag made
+/// before tags had colours, the colour of its place among the tags. None for a mark that is gone.
+pub(super) fn mark_colour(marks: &MarksStore, mark: Mark) -> Option<u8> {
+    let data = marks.data();
+    match mark {
+        Mark::Collection(id) => data.collections.iter().find(|c| c.id == id).map(|c| c.colour),
+        Mark::Tag(id) => {
+            let at = data.tags.iter().position(|t| t.id == id)?;
+            Some(data.tags[at].colour.unwrap_or((at % usize::from(PALETTE)) as u8))
+        }
+        Mark::Favourite => None,
+    }
+}
+
 /// A menu item that does nothing, with the reason as its tooltip, while the data is read-only.
 fn item<'a>(label: impl Into<Label>, off: bool, words: &LibraryWords) -> MenuItem<'a> {
     let item = MenuItem::new(label);
@@ -343,10 +363,7 @@ pub(super) fn sidebar_menu(ui: &mut Ui, library: &mut Library, words: &LibraryWo
         }
         row @ Row::View(View::Collection(_) | View::Tag(_)) => {
             let Some(mark) = mark_of(row) else { return };
-            let current = match mark {
-                Mark::Collection(id) => library.marks.data().collections.iter().find(|c| c.id == id).map(|c| c.colour),
-                _ => None,
-            };
+            let current = mark_colour(&library.marks, mark);
             let colours = palette(ui.ctx());
             let env = Env::of(ui);
             let format = env.format();
@@ -357,16 +374,15 @@ pub(super) fn sidebar_menu(ui: &mut Ui, library: &mut Library, words: &LibraryWo
                 if item(words.rename.clone(), off, words).show(ui).ran {
                     request_rename(ui.ctx(), sidebar_list(), row);
                 }
-                if let Mark::Collection(id) = mark {
-                    let mut picked = None;
-                    Menu::submenu_row(ui, words.colour.clone(), |ui, _| {
-                        let name_of = |at: usize| words.colour_n.fill(&[("n", &format.integer(at as u64 + 1))]);
-                        picked = colour_row(ui, words, &colours, current.unwrap_or(0), off, name_of);
-                    });
-                    if let Some(at) = picked {
-                        asks.push(Request::Recolour(id, at));
-                        menu.request_close();
-                    }
+                // Collections and tags both take a colour.
+                let mut picked = None;
+                Menu::submenu_row(ui, words.colour.clone(), |ui, _| {
+                    let name_of = |at: usize| words.colour_n.fill(&[("n", &format.integer(at as u64 + 1))]);
+                    picked = colour_row(ui, words, &colours, current.unwrap_or(0), off, name_of);
+                });
+                if let Some(at) = picked {
+                    asks.push(Request::Recolour(mark, at));
+                    menu.request_close();
                 }
                 if let Mark::Collection(id) = mark {
                     export_items(ui, library, words, id);
@@ -597,6 +613,19 @@ mod tests {
 
     fn faces(ids: &[u128]) -> Vec<FaceId> {
         ids.iter().map(|&id| FaceId(id)).collect()
+    }
+
+    #[test]
+    fn a_tag_keeps_the_colour_it_was_given_and_tags_made_before_colours_differ_by_their_place() {
+        let mut store = MarksStore::in_memory();
+        // Tags from before tags had colours have none stored.
+        let (first, second) = (store.create_tag("Client").unwrap(), store.create_tag("Retro").unwrap());
+        let (a, b) = (mark_colour(&store, Mark::Tag(first)), mark_colour(&store, Mark::Tag(second)));
+        assert!(a.is_some() && b.is_some() && a != b, "neighbouring tags show different colours: {a:?} {b:?}");
+
+        store.recolour_tag(second, 5).unwrap();
+        store.delete_tag(first).unwrap();
+        assert_eq!(mark_colour(&store, Mark::Tag(second)), Some(5), "a picked colour stays when the tags before it go");
     }
 
     #[test]

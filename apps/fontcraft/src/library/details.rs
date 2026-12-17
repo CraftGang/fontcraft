@@ -526,14 +526,19 @@ fn activation_words(activity: &FamilyActivity, words: &LibraryWords, format: &cr
     words.details_not_active.as_str().to_owned()
 }
 
-/// The collections (each with its colour) and the tags that hold some face of the family, as
+/// The collections and the tags (each with its colour) that hold some face of the family, as
 /// chips; a click opens that collection or tag.
 fn marks(ui: &mut Ui, library: &mut Library, snapshot: &Snapshot, family: &Family, words: &LibraryWords) {
     let faces = super::view::faces_of(snapshot, std::slice::from_ref(&family.key));
     let holds = |members: &[craft_font_library::FaceId]| members.iter().any(|member| faces.contains(member));
     let data = library.marks().data();
     let collections: Vec<_> = data.collections.iter().filter(|c| holds(&c.members)).map(|c| (c.id, c.name.clone(), c.colour)).collect();
-    let tags: Vec<_> = data.tags.iter().filter(|t| holds(&t.members)).map(|t| (t.id, t.name.clone())).collect();
+    let tags: Vec<_> = data
+        .tags
+        .iter()
+        .filter(|t| holds(&t.members))
+        .map(|t| (t.id, t.name.clone(), marks_ui::mark_colour(library.marks(), marks_ui::Mark::Tag(t.id))))
+        .collect();
     if collections.is_empty() && tags.is_empty() {
         return;
     }
@@ -549,8 +554,13 @@ fn marks(ui: &mut Ui, library: &mut Library, snapshot: &Snapshot, family: &Famil
                 open = Some(View::Collection(*id));
             }
         }
-        for (id, name) in &tags {
-            if Button::new(name.clone()).variant(Variant::SECONDARY).show(ui).clicked() {
+        for (id, name, colour) in &tags {
+            // A tag in its colour, as a collection is, but outlined: the secondary look tells it apart.
+            let mut chip = Button::new(name.clone()).variant(Variant::SECONDARY);
+            if let Some((_, swatch)) = colour.and_then(|colour| colours.get(usize::from(colour) % colours.len().max(1))) {
+                chip = chip.icon(IconSpec::svg(IconId::new("circle_filled")).color(*swatch));
+            }
+            if chip.show(ui).clicked() {
                 open = Some(View::Tag(*id));
             }
         }
