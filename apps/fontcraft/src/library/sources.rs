@@ -68,6 +68,8 @@ struct Built {
     /// Each name, and a library folder's full path.
     names: Vec<(String, Option<String>)>,
     families: HashMap<FamilyKey, u32>,
+    /// The name of each web download's collection, by the path of its installed file.
+    downloads: HashMap<PathBuf, u32>,
     /// Of each collection, how many families of the snapshot came from it.
     installed: Vec<u32>,
 }
@@ -133,9 +135,21 @@ impl Sources {
         self.named(self.built.as_ref()?.families.get(key)).map(|(name, _)| name)
     }
 
+    /// The ID of the collection `family` was downloaded from, when its source is one.
+    pub fn family_collection(&self, key: &FamilyKey) -> Option<&str> {
+        let built = self.built.as_ref()?;
+        let at = (*built.families.get(key)? as usize).checked_sub(2)?;
+        built.collections.get(at).map(|c| c.id.as_str())
+    }
+
     /// The full path of `family`'s library folder, when it comes from one.
     pub fn family_path(&self, key: &FamilyKey) -> Option<&str> {
         self.named(self.built.as_ref()?.families.get(key)).and_then(|(_, path)| path)
+    }
+
+    /// The collection the installed web download at `path` came from ("Google Fonts"), when known.
+    pub fn download(&self, path: &Path) -> Option<&str> {
+        self.named(self.built.as_ref()?.downloads.get(path)).map(|(name, _)| name)
     }
 
     /// How many families of the snapshot came from the collection at `at`.
@@ -195,6 +209,7 @@ fn build(
 
     let mut faces = HashMap::with_capacity(snapshot.faces.len());
     let mut families = HashMap::with_capacity(snapshot.families.len());
+    let mut downloads = HashMap::new();
     let mut installed = vec![0u32; collections.len()];
     let mut counted = vec![usize::MAX; collections.len()];
     for (n, family) in snapshot.families.iter().enumerate() {
@@ -206,9 +221,12 @@ fn build(
             for copy in snapshot.copies(face) {
                 let Some(file) = snapshot.files.get(copy.file as usize) else { continue };
                 let path = file.key.path.as_path();
-                if snapshot.installed.get(path) == Some(&Origin::Store)
-                    && let Some(c) = collection(path, &family.name)
-                    && let Some(seen) = counted.get_mut(c)
+                if snapshot.installed.get(path) != Some(&Origin::Store) {
+                    continue;
+                }
+                let Some(c) = collection(path, &family.name) else { continue };
+                downloads.entry(path.to_path_buf()).or_insert_with(|| index(Source::Download(Some(c))));
+                if let Some(seen) = counted.get_mut(c)
                     && *seen != n
                 {
                     *seen = n;
@@ -231,6 +249,7 @@ fn build(
         system: words.source_system.as_str().to_owned(),
         names,
         families,
+        downloads,
         installed,
     }
 }

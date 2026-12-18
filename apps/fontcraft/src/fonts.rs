@@ -75,6 +75,11 @@ impl FontsView {
         Arc::clone(&self.collections)
     }
 
+    /// The index of every source loaded, as the panel holds it.
+    pub fn index(&self) -> Option<Arc<Index>> {
+        self.panel.index()
+    }
+
     /// The categories and main scripts the index gives its families, for the library.
     pub fn class_hints(&self) -> Arc<ClassHints> {
         Arc::clone(&self.hints)

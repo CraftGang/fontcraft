@@ -262,6 +262,7 @@ craft::ui::words! {
         act_active_ours: template "fontLibrary.actActiveOurs" = "Active from your library: {detail}";
         act_origin_os: "fontLibrary.actOriginOs" = "shipped with the system";
         act_origin_store: "fontLibrary.actOriginStore" = "font store";
+        act_origin_download: template "fontLibrary.actOriginDownload" = "downloaded from {source}";
         act_origin_user: "fontLibrary.actOriginUser" = "installed by you or another app";
         act_blocked_line: "fontLibrary.actBlockedLine" = "Blocked: the system ships a font with this name, so this one can't be activated.";
         act_answer_skip: "fontLibrary.actAnswerSkip" = "Skip";
@@ -482,6 +483,9 @@ craft::ui::words! {
         // and why activation leaves them alone.
         source_system: "fontLibrary.sourceSystem" = "System";
         source_download: "fontLibrary.sourceDownload" = "Web Download";
+        also_in: template "fontLibrary.alsoIn" = "Also in {sources}";
+        also_in_same: template "fontLibrary.alsoInSame" = "{source} (same build)";
+        also_in_different: template "fontLibrary.alsoInDifferent" = "{source} (different build)";
         installed_always: "fontLibrary.installedAlways" = "Installed fonts are always available";
         empty_installed_title: "fontLibrary.emptyInstalledTitle" = "No installed fonts here";
         empty_installed_text: "fontLibrary.emptyInstalledText" = "Fonts installed on this computer show here.";

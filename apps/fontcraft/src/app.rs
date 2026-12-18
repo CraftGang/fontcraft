@@ -104,6 +104,7 @@ impl FontCraft {
         let mut library = Library::new(ctx, &language, settings.clone());
         library.set_collections(fonts.collections());
         library.set_class_hints(fonts.class_hints());
+        library.set_index(fonts.index());
         let mut commands = Commands::default();
         commands.language(&chosen);
         FontCraft {

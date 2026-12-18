@@ -33,6 +33,7 @@ use craft_font_library::traits::script_codes;
 use craft_font_library::{Check, FaceFlags, FaceRecord, Family, FamilyActivity, FamilyKey, Snapshot, View};
 
 use super::activation::{Change, Target};
+use super::also_in::AlsoIn;
 use super::commands::LibraryCommand;
 use super::copies::Standing;
 use super::faces::{Sample, Shown, paint_name, sample_face};
@@ -266,7 +267,7 @@ fn bounded(ui: &mut Ui, mut body: impl FnMut(&mut Ui)) {
 
 /// The family's name in its own face at the page title's size, the controls at the end of its
 /// line, and under them how many styles it has, where they come from and who designed them.
-fn header(ui: &mut Ui, library: &Library, snapshot: &Snapshot, family: &Family, words: &LibraryWords) {
+fn header(ui: &mut Ui, library: &Library, snapshot: &Arc<Snapshot>, family: &Family, words: &LibraryWords) {
     let env = Env::of(ui);
     let title = env.tokens.typography.get(TypeRole::PageTitle);
     let band = title.size * NAME_BAND;
@@ -299,6 +300,29 @@ fn header(ui: &mut Ui, library: &Library, snapshot: &Snapshot, family: &Family, 
         Some(path) => text.tooltip(Label::from(path.to_owned())).show(ui),
         None => text.show(ui),
     };
+    let own = library.sources.family_collection(&family.key);
+    if let Some(also) = library.also_in.get(snapshot, family, own)
+        && let Some(line) = also_in_line(&also, words)
+    {
+        Text::new(line).shade(Shade::Muted).show(ui);
+    }
+}
+
+/// "Also in Craft Fonts (different build) · Noto (same build)": the other collections of the
+/// font index that offer fonts with the family's PostScript names.
+fn also_in_line(also: &[AlsoIn], words: &LibraryWords) -> Option<String> {
+    if also.is_empty() {
+        return None;
+    }
+    let named: Vec<String> = also
+        .iter()
+        .map(|a| match a.same {
+            Some(true) => words.also_in_same.fill(&[("source", &a.name)]).to_string(),
+            Some(false) => words.also_in_different.fill(&[("source", &a.name)]).to_string(),
+            None => a.name.clone(),
+        })
+        .collect();
+    Some(words.also_in.fill(&[("sources", &named.join(words.detail_join.as_str()))]).to_string())
 }
 
 /// The controls at the end of the name's line, in a row of their own: Widen and Close Details;

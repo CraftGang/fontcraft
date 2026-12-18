@@ -3,6 +3,7 @@
 
 pub mod activation;
 pub(crate) mod activation_ui;
+mod also_in;
 mod caches;
 mod cards;
 pub mod commands;
@@ -227,6 +228,9 @@ pub struct Library {
     pub(crate) faces: faces::FaceLoader,
     /// Each face's axes, features and colour tables, read off the UI thread on first ask.
     pub(crate) facts: facts_cache::FactsCache,
+    /// The other collections of the font index that offer each family's fonts, looked up off the
+    /// UI thread on first ask.
+    pub(crate) also_in: also_in::AlsoInCache,
     #[cfg(debug_assertions)]
     synthetic: synthetic::Synthetic,
     /// The sidebar's state that only its own input changes: its open groups.
@@ -345,6 +349,8 @@ impl Library {
         let wake = ctx.clone();
         let facts = facts_cache::FactsCache::new(faces.clone(), Arc::new(move || wake.request_repaint()));
         let wake = ctx.clone();
+        let also_in = also_in::AlsoInCache::new(Arc::new(move || wake.request_repaint()));
+        let wake = ctx.clone();
         let glyphs = glyphs::Glyphs::new(faces.clone(), Arc::new(move || wake.request_repaint()));
         Library {
             service,
@@ -368,6 +374,7 @@ impl Library {
             marks_cache: marks_ui::MarksCache::default(),
             faces,
             facts,
+            also_in,
             #[cfg(debug_assertions)]
             synthetic: synthetic::Synthetic::from_env(),
             sidebar: sidebar::SidebarState::new(),
@@ -419,6 +426,12 @@ impl Library {
     /// The collections of the index fonts are downloaded from, in its order.
     pub fn set_collections(&mut self, collections: Arc<[sources::Collection]>) {
         self.sources.set_collections(collections);
+    }
+
+    /// The font index of every source loaded, in which the details pane looks up the other
+    /// collections that offer a family's fonts.
+    pub fn set_index(&mut self, index: Option<Arc<craft::font_manager::index::Index>>) {
+        self.also_in.set_index(index);
     }
 
     /// The categories and main scripts the font index gives its families; they replace what the

@@ -26,6 +26,7 @@ use craft_font_library::FaceId;
 
 use super::Library;
 use super::commands::LibraryCommand;
+use super::sources::Sources;
 use crate::words::LibraryWords;
 
 /// The key of the decision dialog in the window's dialog stack.
@@ -118,9 +119,9 @@ pub(super) fn pump(library: &mut Library, dialogs: &mut DialogHost, words: &Libr
     }
     let decision = library.activation.state().decision.clone();
     match (decision, dialogs.get_mut::<DecisionDialog>()) {
-        (Some(decision), Some(dialog)) => dialog.refresh(&decision, words),
+        (Some(decision), Some(dialog)) => dialog.refresh(&decision, words, &library.sources),
         (Some(decision), None) if library.activation_ui.answered != Some(decision.id) => {
-            dialogs.open(DecisionDialog::new(&decision, words));
+            dialogs.open(DecisionDialog::new(&decision, words, &library.sources));
         }
         (None, _) => library.activation_ui.answered = None,
         (Some(_), _) => {}
@@ -297,7 +298,7 @@ pub struct DecisionDialog {
 }
 
 impl DecisionDialog {
-    fn new(decision: &Arc<Decision>, words: &LibraryWords) -> DecisionDialog {
+    fn new(decision: &Arc<Decision>, words: &LibraryWords, sources: &Sources) -> DecisionDialog {
         let mut dialog = DecisionDialog {
             decision: Arc::clone(decision),
             findings: Vec::new(),
@@ -306,20 +307,20 @@ impl DecisionDialog {
             damaged: Vec::new(),
             open: true,
         };
-        dialog.fill(words);
+        dialog.fill(words, sources);
         dialog
     }
 
     /// Takes the rows of `decision` when it changed, keeping the answers already given to
     /// questions that remain.
-    fn refresh(&mut self, decision: &Arc<Decision>, words: &LibraryWords) {
+    fn refresh(&mut self, decision: &Arc<Decision>, words: &LibraryWords, sources: &Sources) {
         if decision.id == self.decision.id {
             return;
         }
         let findings = std::mem::take(&mut self.findings);
         let clashes = std::mem::take(&mut self.clashes);
         self.decision = Arc::clone(decision);
-        self.fill(words);
+        self.fill(words, sources);
         for row in &mut self.findings {
             if let Some(old) = findings.iter().find(|old| old.path == row.path && old.face == row.face && row.options.contains(&old.answer)) {
                 row.answer = old.answer.clone();
@@ -334,7 +335,8 @@ impl DecisionDialog {
         }
     }
 
-    fn fill(&mut self, words: &LibraryWords) {
+    /// The rows of the decision; `sources` names the collection of an installed web download.
+    fn fill(&mut self, words: &LibraryWords, sources: &Sources) {
         let decision = Arc::clone(&self.decision);
         self.findings.clear();
         self.clashes.clear();
@@ -346,7 +348,7 @@ impl DecisionDialog {
             let (options, answer) = match &finding.conflict {
                 Conflict::WithInstalled { others, remembered: false } => {
                     for other in others {
-                        lines.push(words.act_on_system.fill(&[("detail", &installed_detail(words, &decision, other))]).to_string());
+                        lines.push(words.act_on_system.fill(&[("detail", &installed_detail(words, &decision, other, sources))]).to_string());
                     }
                     ([Answer::Skip, Answer::ActivateAnyway], Answer::Skip)
                 }
@@ -358,7 +360,7 @@ impl DecisionDialog {
                     ([Answer::KeepActive, Answer::UseThis], Answer::KeepActive)
                 }
                 Conflict::OsShipped(other) => {
-                    lines.push(words.act_on_system.fill(&[("detail", &installed_detail(words, &decision, other))]).to_string());
+                    lines.push(words.act_on_system.fill(&[("detail", &installed_detail(words, &decision, other, sources))]).to_string());
                     lines.push(words.act_blocked_line.as_str().to_owned());
                     self.blocked.push(BlockedRow { title, lines });
                     continue;
@@ -482,20 +484,24 @@ fn answer_word(answer: &Answer, words: &LibraryWords) -> Label {
 }
 
 /// "version · path · origin", with what is known.
-fn detail(words: &LibraryWords, path: &Path, version: Option<&str>, origin: Option<Origin>) -> String {
+fn detail(words: &LibraryWords, path: &Path, version: Option<&str>, origin: Option<String>) -> String {
     let join = words.detail_join.as_str();
-    let origin = origin.map(|origin| match origin {
-        Origin::OsShipped => words.act_origin_os.as_str(),
-        Origin::FontStore => words.act_origin_store.as_str(),
-        Origin::User => words.act_origin_user.as_str(),
-    });
-    let parts: Vec<String> = version.map(str::to_owned).into_iter().chain([path.display().to_string()]).chain(origin.map(str::to_owned)).collect();
+    let parts: Vec<String> = version.map(str::to_owned).into_iter().chain([path.display().to_string()]).chain(origin).collect();
     parts.join(join)
 }
 
-fn installed_detail(words: &LibraryWords, decision: &Decision, other: &InstalledFace) -> String {
+/// The detail of an installed face, whose origin names the collection a web download came from.
+fn installed_detail(words: &LibraryWords, decision: &Decision, other: &InstalledFace, sources: &Sources) -> String {
     let version = other.face.and_then(|face| decision.version(&other.path, face));
-    detail(words, &other.path, version, Some(other.origin))
+    let origin = match other.origin {
+        Origin::OsShipped => words.act_origin_os.as_str().to_owned(),
+        Origin::FontStore => match sources.download(&other.path) {
+            Some(source) => words.act_origin_download.fill(&[("source", source)]).to_string(),
+            None => words.act_origin_store.as_str().to_owned(),
+        },
+        Origin::User => words.act_origin_user.as_str().to_owned(),
+    };
+    detail(words, &other.path, version, Some(origin))
 }
 
 /// The reasons a damaged file can't be activated, in words.
@@ -542,7 +548,7 @@ mod tests {
             versions: Default::default(),
         };
         let words = LibraryWords::default();
-        let mut dialog = DecisionDialog::new(&Arc::new(decision.clone()), &words);
+        let mut dialog = DecisionDialog::new(&Arc::new(decision.clone()), &words, &Sources::new(None));
         assert_eq!(dialog.findings.len(), 3);
         assert!(
             dialog

@@ -304,6 +304,8 @@ pub struct FontsPanel {
     pub(crate) installed: Vec<InstalledFamily>,
     /// Installed faces by lower-case family name, every source together.
     pub(crate) installed_by_name: HashMap<String, Vec<FaceInfo>>,
+    /// Faces installed in the font store by lower-case PostScript name, every source together.
+    pub(crate) store_by_postscript: HashMap<String, Vec<FaceInfo>>,
     installed_generation: Option<u64>,
     pub(crate) installed_text: String,
     pub(crate) origin: Origin,
@@ -414,6 +416,7 @@ impl FontsPanel {
             show_counts: [0; 3],
             installed: Vec::new(),
             installed_by_name: HashMap::new(),
+            store_by_postscript: HashMap::new(),
             installed_generation: None,
             installed_text: String::new(),
             origin: Origin::All,
@@ -786,6 +789,12 @@ impl FontsPanel {
         self.installed_by_name.clear();
         for family in &self.installed {
             self.installed_by_name.entry(family.name.to_lowercase()).or_default().extend(family.faces.iter().cloned());
+        }
+        self.store_by_postscript.clear();
+        for face in faces.iter().filter(|f| f.source == Source::Store) {
+            if let Some(name) = &face.postscript_name {
+                self.store_by_postscript.entry(name.to_lowercase()).or_default().push(face.clone());
+            }
         }
     }
 

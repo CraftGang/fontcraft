@@ -87,6 +87,10 @@ craft::ui::words! {
         /// `{error}`.
         copy_failed: template "fontDetails.copyFailed" = "Couldn't copy to your system's fonts folder: {error}";
         /// `{file}` and `{name}`.
+        same_name_title: template "fontDetails.sameNameTitle" = "Also installed from {source}";
+        same_name_text: template "fontDetails.sameNameText" = "{family} from {source} uses the same PostScript names as {files} of this family. With both installed, apps may use either one.";
+        same_name_files: count "fontDetails.sameNameFiles" = "{n} font file" | "{n} font files";
+        same_name_open: template "fontDetails.sameNameOpen" = "Show {family} from {source}";
         copy_name_taken: template "fontDetails.copyNameTaken" = "Not copied to your system's fonts folder: {file} already has the font name {name}";
         /// `{file}`.
         copy_in_the_way: template "fontDetails.copyInTheWay" = "Not copied to your system's fonts folder: {file} is in the way";
@@ -197,9 +201,17 @@ fn file_of<'a>(family: &'a Family, face: &FaceInfo) -> Option<&'a FontFile> {
 /// What the sheet asks of the panel once the pass has drawn it.
 enum Do {
     Ask(Pending),
-    Remove { faces: Vec<FaceInfo>, whole: bool },
-    AvailableToAll { files: Vec<PathBuf>, on: bool },
+    Remove {
+        faces: Vec<FaceInfo>,
+        whole: bool,
+    },
+    AvailableToAll {
+        files: Vec<PathBuf>,
+        on: bool,
+    },
     ReadLegal(LegalText),
+    /// Show the index's family at this position.
+    Open(usize),
 }
 
 /// A licence or NOTICE text as the sheet shows it.
@@ -302,6 +314,66 @@ impl SystemFonts {
     }
 }
 
+/// A family of another collection, installed in the font store, with PostScript names of the
+/// family the sheet shows.
+#[derive(Debug, PartialEq)]
+struct SameNames {
+    /// Its position in the index.
+    position: usize,
+    family: String,
+    /// Its collection's display name.
+    source: String,
+    /// How many files of the family shown have one of its names.
+    files: usize,
+}
+
+/// The families of collections other than `family`'s that are installed in the font store with
+/// the PostScript names of `family`'s files, in the order the files name them.
+fn same_names(panel: &FontsPanel, index: &Index, family: &Family) -> Vec<SameNames> {
+    let mut found: Vec<SameNames> = Vec::new();
+    for file in &family.files {
+        let mut owners: Vec<usize> = file
+            .postscript
+            .iter()
+            .filter_map(|name| panel.store_by_postscript.get(&name.to_lowercase()))
+            .flatten()
+            .filter_map(|face| store_owner(index, face))
+            .filter(|&at| index.families().get(at).is_some_and(|other| other.source != family.source))
+            .collect();
+        owners.sort_unstable();
+        owners.dedup();
+        for at in owners {
+            if let Some(same) = found.iter_mut().find(|same| same.position == at) {
+                same.files += 1;
+                continue;
+            }
+            let Some(other) = index.families().get(at) else { continue };
+            let source = index.source_of(other).map_or_else(|| other.source.clone(), |s| s.name.clone());
+            found.push(SameNames { position: at, family: other.family.clone(), source, files: 1 });
+        }
+    }
+    found
+}
+
+/// The position in `index` of the family whose folder in the font store holds `face`: of the
+/// families named as the face's family, the one with the longest folder its path ends in
+/// (`artcraft-fonts/inter` before google/fonts' `inter`).
+fn store_owner(index: &Index, face: &FaceInfo) -> Option<usize> {
+    let dir = face.path.as_deref()?.parent()?;
+    let families = index.families();
+    let key = face.family.to_lowercase();
+    // Families are sorted by lower-case name, so those of one name are side by side.
+    let start = families.partition_point(|f| f.family.to_lowercase() < key);
+    families
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take_while(|(_, f)| f.family.to_lowercase() == key)
+        .filter(|(_, f)| dir.ends_with(f.dir()))
+        .max_by_key(|(_, f)| f.dir().len())
+        .map(|(at, _)| at)
+}
+
 /// What the sheet says about a family an install couldn't copy into the OS user font folder.
 fn not_copied_text(words: &DetailsWords, not_copied: &NotCopied) -> String {
     let conflict = match not_copied {
@@ -339,6 +411,7 @@ struct Sheet {
     preview: Option<Pending>,
     size_line: Option<String>,
     system_fonts: Option<SystemFonts>,
+    same_names: Vec<SameNames>,
     preview_note: Option<String>,
     uncurated: Option<String>,
     failure: Option<Failed>,
@@ -435,6 +508,7 @@ impl<'a> DetailsSheet<'a> {
                     }
                 }
                 Do::AvailableToAll { files, on } => panel.set_available_to_all(host.as_ref(), &sheet.title, files, on),
+                Do::Open(i) => panel.detail = Some(Detail::Family(i)),
             }
         }
         DetailsOutput { response: shown.output.response, closed }
@@ -513,6 +587,7 @@ impl Sheet {
             preview: unseen.then_some(Pending::Preview(i)),
             size_line: Some(words.download_size_line.fill(&[("size", &size)])),
             system_fonts: SystemFonts::read(panel, words, &family.family, &installed),
+            same_names: same_names(panel, &index, &family),
             preview_note: unseen.then(|| words.preview_note.fill(&[("size", &size)])),
             uncurated,
             failure,
@@ -568,6 +643,7 @@ impl Sheet {
             preview: None,
             size_line: None,
             system_fonts: SystemFonts::read(panel, words, &family.name, &family.faces),
+            same_names: Vec::new(),
             preview_note: None,
             uncurated: None,
             failure: None,
@@ -634,6 +710,17 @@ impl Sheet {
         });
         if let Some(system_fonts) = &self.system_fonts {
             system_fonts.show(ui, words, todo);
+        }
+        for (at, same) in self.same_names.iter().enumerate() {
+            let named = [("family", same.family.as_str()), ("source", same.source.as_str())];
+            let files = words.same_name_files.text(same.files as u64, &env.format().integer(same.files as u64)).to_string();
+            let text = words.same_name_text.fill(&[named[0], named[1], ("files", &files)]);
+            let open = NoticeAction::new(Label::from(words.same_name_open.fill(&named).to_string()));
+            let notice =
+                Notice::new(Tone::Warn, text).id_salt(("same-name", at)).title(Label::from(words.same_name_title.fill(&[named[1]]).to_string()));
+            if notice.action(open).show(ui).action.is_some() {
+                todo.push(Do::Open(same.position));
+            }
         }
         if let Some(note) = &self.preview_note {
             Text::new(note.clone()).shade(Shade::Muted).show(ui);

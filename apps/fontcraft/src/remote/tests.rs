@@ -21,7 +21,7 @@ use craft::ui::contract::Role;
 use craft::ui::testing::focus::AccessActionKind;
 use craft::ui::testing::{Fixture, Room, Target};
 
-use super::app::{FontsPanelSettings, ShowFilter};
+use super::app::{Detail, FontsPanelSettings, ShowFilter};
 use super::samples;
 use super::{FontsPanel, FontsPanelView, Options, install_interface_fonts};
 
@@ -864,4 +864,49 @@ fn default_filters_and_samples_support_hebrew_and_legacy_iw() {
 
     let ctx = craft::egui::Context::default();
     install_interface_fonts(&ctx, "he", &[]);
+}
+
+/// Hack in Google Fonts and in Craft Fonts, with the same PostScript name in each.
+fn two_source_index() -> Index {
+    let file = format!(
+        r#"{{"path":"{HACK}","size":{},"sha256":"{}","style":"normal","weight":400,"axes":[],"postscript":["Hack-Regular"]}}"#,
+        epaint_default_fonts::HACK_REGULAR.len(),
+        "0a".repeat(32)
+    );
+    let hack = format!(r#"{{"family":"Hack","categories":["MONOSPACE"],"languages":[],"scripts":["Latn"],"license":"OFL","files":[{file}]}}"#);
+    let google = format!(
+        r#"{{"schema":1,"version":"1.0","source":"google/fonts","commit":"45e3d5269e4a17d823f6d84470bc084dc5ae46f6","base_url":"https://cdn.jsdelivr.net/gh/google/fonts@45e3d5269e4a17d823f6d84470bc084dc5ae46f6/","fallback_base_url":"https://raw.githubusercontent.com/google/fonts/45e3d5269e4a17d823f6d84470bc084dc5ae46f6/",
+        "languages":[],"scripts":[{{"id":"Latn","name":"Latin"}}],"families":[{hack}]}}"#
+    );
+    let craft = format!(
+        r#"{{"schema":1,"version":"1.3","source":"artcraft-fonts","source_info":{{"id":"artcraft-fonts","name":"Craft Fonts","file_urls":["https://fonts.example.org/{{path}}"]}},"commit":"{}",
+        "languages":[],"scripts":[{{"id":"Latn","name":"Latin"}}],"families":[{hack}]}}"#,
+        "0".repeat(40)
+    );
+    Index::merge([Index::from_json(google.as_bytes()).unwrap(), Index::from_json(craft.as_bytes()).unwrap()])
+}
+
+#[test]
+fn a_family_installed_from_another_collection_with_the_same_postscript_names_is_named_and_can_be_shown() {
+    let root = root("same-name");
+    std::fs::create_dir_all(root.join("usr/share/fonts")).unwrap();
+    // Google Fonts' Hack, installed in the store by an earlier run.
+    let store_dir = root.join("store");
+    std::fs::create_dir_all(store_dir.join("hack")).unwrap();
+    std::fs::write(store_dir.join("hack/Hack-Regular.ttf"), epaint_default_fonts::HACK_REGULAR).unwrap();
+    let index = two_source_index();
+    assert_eq!(index.sources().len(), 2, "{:?}", index.problems());
+    let at = |source: &str| index.families().iter().position(|f| f.source == source).unwrap();
+    let (google, craft) = (at("google/fonts"), at("artcraft-fonts"));
+    let store = Arc::new(FakeStore::new(store_dir, HashMap::new()));
+    let panel = FontsPanel::new(Options::new(catalog(&root), store.clone(), Ok(index)));
+    let mut rig = show(panel, store, host_with(Arc::new(MemorySections::default()), Arc::new(InlineJobs)));
+
+    rig.panel.borrow_mut().detail = Some(Detail::Family(craft));
+    rig.fx.settle();
+    assert!(rig.present("Also installed from Google Fonts"));
+    rig.click_notice_action("Show Hack from Google Fonts");
+    assert_eq!(rig.panel.borrow().detail, Some(Detail::Family(google)));
+    // Google Fonts' Hack is the one installed: its own sheet warns of nothing.
+    assert!(!rig.present("Also installed from Google Fonts"));
 }
