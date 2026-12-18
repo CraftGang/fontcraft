@@ -142,6 +142,11 @@ impl Sources {
         built.collections.get(at).map(|c| c.id.as_str())
     }
 
+    /// Whether `family` is a web download whose collection isn't known.
+    pub fn family_unknown_download(&self, key: &FamilyKey) -> bool {
+        self.built.as_ref().and_then(|built| built.families.get(key)) == Some(&1)
+    }
+
     /// The full path of `family`'s library folder, when it comes from one.
     pub fn family_path(&self, key: &FamilyKey) -> Option<&str> {
         self.named(self.built.as_ref()?.families.get(key)).and_then(|(_, path)| path)

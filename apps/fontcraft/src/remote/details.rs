@@ -86,11 +86,14 @@ craft::ui::words! {
         keep_in_craft_apps: "fontDetails.keepInCraftApps" = "Keep in Craft apps only";
         /// `{error}`.
         copy_failed: template "fontDetails.copyFailed" = "Couldn't copy to your system's fonts folder: {error}";
-        /// `{file}` and `{name}`.
+        /// `{source}`: a collection of fonts ("Google Fonts").
         same_name_title: template "fontDetails.sameNameTitle" = "Also installed from {source}";
+        /// `{family}`: a font family; `{source}`: its collection; `{files}`: sameNameFiles.
         same_name_text: template "fontDetails.sameNameText" = "{family} from {source} uses the same PostScript names as {files} of this family. With both installed, apps may use either one.";
         same_name_files: count "fontDetails.sameNameFiles" = "{n} font file" | "{n} font files";
+        /// `{family}`: a font family; `{source}`: its collection.
         same_name_open: template "fontDetails.sameNameOpen" = "Show {family} from {source}";
+        /// `{file}` and `{name}`.
         copy_name_taken: template "fontDetails.copyNameTaken" = "Not copied to your system's fonts folder: {file} already has the font name {name}";
         /// `{file}`.
         copy_in_the_way: template "fontDetails.copyInTheWay" = "Not copied to your system's fonts folder: {file} is in the way";

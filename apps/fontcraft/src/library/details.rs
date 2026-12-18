@@ -301,8 +301,11 @@ fn header(ui: &mut Ui, library: &Library, snapshot: &Arc<Snapshot>, family: &Fam
         None => text.show(ui),
     };
     let own = library.sources.family_collection(&family.key);
+    // A download from a collection not known may be the very file a collection offers: that one
+    // is where it came from, not another source.
+    let unknown = library.sources.family_unknown_download(&family.key);
     if let Some(also) = library.also_in.get(snapshot, family, own)
-        && let Some(line) = also_in_line(&also, words)
+        && let Some(line) = also_in_line(also.iter().filter(|a| !(unknown && a.same == Some(true))), words)
     {
         Text::new(line).shade(Shade::Muted).show(ui);
     }
@@ -310,18 +313,17 @@ fn header(ui: &mut Ui, library: &Library, snapshot: &Arc<Snapshot>, family: &Fam
 
 /// "Also in Craft Fonts (different build) · Noto (same build)": the other collections of the
 /// font index that offer fonts with the family's PostScript names.
-fn also_in_line(also: &[AlsoIn], words: &LibraryWords) -> Option<String> {
-    if also.is_empty() {
-        return None;
-    }
+fn also_in_line<'a>(also: impl Iterator<Item = &'a AlsoIn>, words: &LibraryWords) -> Option<String> {
     let named: Vec<String> = also
-        .iter()
         .map(|a| match a.same {
             Some(true) => words.also_in_same.fill(&[("source", &a.name)]).to_string(),
             Some(false) => words.also_in_different.fill(&[("source", &a.name)]).to_string(),
             None => a.name.clone(),
         })
         .collect();
+    if named.is_empty() {
+        return None;
+    }
     Some(words.also_in.fill(&[("sources", &named.join(words.detail_join.as_str()))]).to_string())
 }
 

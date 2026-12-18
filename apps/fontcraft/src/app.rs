@@ -183,6 +183,8 @@ impl ShellApp for FontCraft {
         let cancel = env.words::<CommonWords>().cancel.clone();
         let focused = ui.ctx().input(|input| input.focused);
         self.views.library.sync(focused);
+        // The panel reads the index again when sources change; the library follows it.
+        self.views.library.set_index(self.views.fonts.index());
         self.menus.frame(ui, &self.language);
         let settings = &self.settings;
         let menus = &self.menus;

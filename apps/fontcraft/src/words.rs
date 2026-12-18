@@ -262,6 +262,7 @@ craft::ui::words! {
         act_active_ours: template "fontLibrary.actActiveOurs" = "Active from your library: {detail}";
         act_origin_os: "fontLibrary.actOriginOs" = "shipped with the system";
         act_origin_store: "fontLibrary.actOriginStore" = "font store";
+        /// `{source}`: the collection a font was downloaded from ("Google Fonts").
         act_origin_download: template "fontLibrary.actOriginDownload" = "downloaded from {source}";
         act_origin_user: "fontLibrary.actOriginUser" = "installed by you or another app";
         act_blocked_line: "fontLibrary.actBlockedLine" = "Blocked: the system ships a font with this name, so this one can't be activated.";
@@ -483,8 +484,11 @@ craft::ui::words! {
         // and why activation leaves them alone.
         source_system: "fontLibrary.sourceSystem" = "System";
         source_download: "fontLibrary.sourceDownload" = "Web Download";
+        /// `{sources}`: collections of fonts, each alone or as alsoInSame or alsoInDifferent.
         also_in: template "fontLibrary.alsoIn" = "Also in {sources}";
+        /// `{source}`: a collection of fonts that has the very file in use.
         also_in_same: template "fontLibrary.alsoInSame" = "{source} (same build)";
+        /// `{source}`: a collection of fonts whose file of that name is another version or build.
         also_in_different: template "fontLibrary.alsoInDifferent" = "{source} (different build)";
         installed_always: "fontLibrary.installedAlways" = "Installed fonts are always available";
         empty_installed_title: "fontLibrary.emptyInstalledTitle" = "No installed fonts here";

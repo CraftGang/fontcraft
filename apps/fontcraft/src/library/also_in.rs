@@ -62,6 +62,14 @@ impl AlsoInCache {
 
     /// The index of every source loaded.
     pub fn set_index(&mut self, index: Option<Arc<Index>>) {
+        let same = match (&self.index, &index) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
         self.index = index;
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = State::default();
     }
@@ -126,27 +134,37 @@ fn look_up(index: &Index, own: Option<&str>, faces: &[Face], mut hash: impl FnMu
             }
         }
     }
-    let mut hashes: HashMap<usize, Option<String>> = HashMap::new();
+    let mut hashes: HashMap<&Path, Option<String>> = HashMap::new();
     index
         .sources()
         .iter()
         .filter_map(|source| {
             let offered = offers.get(source.id.as_str())?;
+            // A face is the same build when any file offered under its name is its file: a
+            // collection can offer a name in a static file and in a variable font's instances.
             let mut same = Some(true);
-            for offer in offered {
-                let Some(face) = faces.get(offer.face) else { continue };
-                if face.len != offer.size {
-                    same = Some(false);
+            for (at, face) in faces.iter().enumerate() {
+                if same == Some(false) {
                     break;
                 }
-                match hashes.entry(offer.face).or_insert_with(|| hash(&face.path)) {
-                    Some(sha256) if sha256.eq_ignore_ascii_case(offer.sha256) => {}
-                    Some(_) => {
-                        same = Some(false);
-                        break;
-                    }
-                    None => same = None,
+                let mine: Vec<&Offer<'_>> = offered.iter().filter(|offer| offer.face == at).collect();
+                if mine.is_empty() {
+                    continue;
                 }
+                let face_same = if mine.iter().all(|offer| offer.size != face.len) {
+                    Some(false)
+                } else {
+                    hashes
+                        .entry(face.path.as_path())
+                        .or_insert_with(|| hash(&face.path))
+                        .as_deref()
+                        .map(|sha256| mine.iter().any(|offer| offer.size == face.len && sha256.eq_ignore_ascii_case(offer.sha256)))
+                };
+                same = match (same, face_same) {
+                    (Some(false), _) | (_, Some(false)) => Some(false),
+                    (None, _) | (_, None) => None,
+                    _ => Some(true),
+                };
             }
             Some(AlsoIn { name: source.name.clone(), same })
         })
@@ -157,19 +175,27 @@ fn look_up(index: &Index, own: Option<&str>, faces: &[Face], mut hash: impl FnMu
 mod tests {
     use super::*;
 
-    /// An index of two sources, each with an "Inter" whose one file is named `Inter-Regular`.
+    /// An index of two sources, each with an "Inter" whose static file is named `Inter-Regular`;
+    /// Craft Fonts also offers the name as an instance of a variable font.
     fn index() -> Index {
-        let part = |source: &str, name: &str, size: u64, sha: &str| {
+        let part = |source: &str, name: &str, size: u64, sha: &str, more: &str| {
             let json = format!(
                 r#"{{"schema":1,"version":"1.3","source":"{source}","source_info":{{"id":"{source}","name":"{name}","file_urls":["https://fonts.example.org/{{path}}"]}},"commit":"{commit}",
                 "languages":[],"scripts":[],
                 "families":[{{"family":"Inter","source":"{source}","designer":"","categories":["SANS_SERIF"],"languages":[],"scripts":[],"license":"OFL","files":[
-                  {{"path":"ofl/inter/Inter.ttf","size":{size},"sha256":"{sha}","style":"normal","weight":400,"axes":[],"postscript":["Inter-Regular"]}}]}}]}}"#,
+                  {{"path":"ofl/inter/Inter.ttf","size":{size},"sha256":"{sha}","style":"normal","weight":400,"axes":[],"postscript":["Inter-Regular"]}}{more}]}}]}}"#,
                 commit = "0".repeat(40)
             );
             Index::from_json(json.as_bytes()).unwrap()
         };
-        Index::merge([part("google/fonts", "Google Fonts", 100, &"aa".repeat(32)), part("artcraft-fonts", "Craft Fonts", 100, &"bb".repeat(32))])
+        let variable = format!(
+            r#",{{"path":"ofl/inter/Inter[wght].ttf","size":300,"sha256":"{}","style":"normal","weight":400,"axes":[],"postscript":["Inter-Regular","Inter-Bold"]}}"#,
+            "cc".repeat(32)
+        );
+        Index::merge([
+            part("google/fonts", "Google Fonts", 100, &"aa".repeat(32), ""),
+            part("artcraft-fonts", "Craft Fonts", 100, &"bb".repeat(32), &variable),
+        ])
     }
 
     #[test]
@@ -183,7 +209,8 @@ mod tests {
         let found = look_up(&index, Some("google/fonts"), &[face(100)], |_| Some("aa".repeat(32)));
         assert_eq!(named(found), [("Craft Fonts".to_owned(), Some(false))]);
 
-        // From a library folder: both collections offer the name; the file is Craft Fonts' build.
+        // From a library folder: both collections offer the name; the file is Craft Fonts' static
+        // build, though its variable font has the name too.
         let found = look_up(&index, None, &[face(100)], |_| Some("BB".repeat(32)));
         assert_eq!(named(found), [("Google Fonts".to_owned(), Some(false)), ("Craft Fonts".to_owned(), Some(true))]);
 
