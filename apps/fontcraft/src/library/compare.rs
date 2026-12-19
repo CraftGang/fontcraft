@@ -42,6 +42,7 @@ use super::faces::{Sample, Shown, exact_baseline, lay_out_block, paint_exact, sa
 use super::facts_cache::Facts;
 use super::features_ui;
 use super::preview::Tag;
+use super::print;
 use super::samples::{self, Pick};
 use super::view::SIZES;
 use super::{Library, Place, Problem, View};
@@ -636,6 +637,40 @@ fn face_of<'a>(snapshot: &'a Snapshot, family: &Family, member: &Member) -> Opti
     picked.or_else(|| sample_face(snapshot, family))
 }
 
+/// The printed comparison: each member's style, at the coordinates set on its axes, and the text
+/// its band reads; a member whose family or file is gone is left out. None without a member to print.
+pub(super) fn print_request(library: &Library, words: &LibraryWords) -> Option<print::Request> {
+    let snapshot = &library.snapshot;
+    let members = &library.compare.members;
+    let families: Vec<Option<&Family>> = members.iter().map(|m| snapshot.family(&m.family)).collect();
+    let texts = texts(&library.view, &families);
+    let (mut styles, mut compared) = (Vec::new(), Vec::new());
+    for ((member, family), text) in members.iter().zip(&families).zip(&texts).take(MOST) {
+        let Some(family) = family else { continue };
+        let Some(face) = face_of(snapshot, family, member) else { continue };
+        let Some((file, scanned)) = snapshot.preferred(face) else { continue };
+        let coords = member.coords.iter().map(|(tag, value)| (*tag, *value)).collect();
+        styles.push(print::Style { name: face.style.to_string(), path: file.key.path.clone(), index: scanned.index, coords });
+        compared.push((family.name.to_string(), (*text).to_owned()));
+    }
+    if styles.is_empty() {
+        return None;
+    }
+    let names = compared.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", ");
+    let look = print::glyph_look(library, None);
+    Some(print::Request {
+        kind: print::Kind::Comparison,
+        family: words.print_compare_name.fill(&[("families", &names)]),
+        styles,
+        shown: 0,
+        sample: String::new(),
+        paragraph: String::new(),
+        look,
+        page: Box::default(),
+        compared,
+    })
+}
+
 /// What a column's height is measured for: the members, their text, the size, alignment and
 /// features, and the column's width. Any change measures again.
 fn fit_key(members: &[Member], texts: &[&str], view: &LibraryView, width: f32, features: &[(Tag, u32)]) -> u64 {
@@ -723,6 +758,7 @@ fn sheet(ui: &mut Ui, library: &mut Library, words: &LibraryWords, pane: bool) {
         if pane {
             Button::command(LibraryCommand::ShowComparison).show(ui);
         }
+        Button::command(LibraryCommand::PrintComparison).show(ui);
         Button::command(LibraryCommand::ClearComparison).show(ui);
     });
     if saved != (library.compare.layout, library.compare.guides) {
