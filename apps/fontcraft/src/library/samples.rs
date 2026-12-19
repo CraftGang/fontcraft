@@ -4,7 +4,7 @@
 use craft::i18n::{Direction, base_direction, direction};
 use craft_font_library::traits::{SCRIPT_EMOJI, SCRIPT_LATIN, script_codes};
 
-use crate::prefs::LibraryView;
+use crate::prefs::{LibraryView, SampleAlign};
 
 /// The English pangram, the sample for Latin.
 pub const PANGRAM: &str = "The quick brown fox jumps over the lazy dog";
@@ -159,6 +159,13 @@ pub fn for_family<'a>(text: &'a str, scripts: u128, own: &'a str, pick: Pick) ->
     sentence.or_else(|| Some(own).filter(|own| !own.is_empty())).unwrap_or(PANGRAM)
 }
 
+/// Where a sample `text` sits with the view's alignment `align`: with `pick.rtl`, text that doesn't
+/// run right to left moves to the other side (the start and the end swap) and keeps its own
+/// direction, so every sample keeps to the right as a right-to-left one does.
+pub fn align_for(align: SampleAlign, text: &str, pick: Pick) -> SampleAlign {
+    if pick.rtl && base_direction(text) != Some(Direction::Rtl) { align.mirrored() } else { align }
+}
+
 /// The sentence of the first script that runs right to left, as craft's language data says, among
 /// the scripts `scripts` covers that have a sentence.
 fn rtl_sentence(scripts: u128) -> Option<&'static str> {
@@ -212,6 +219,20 @@ mod tests {
         let arabic = RightToLeft::Arabic.text();
         assert_eq!(for_family(arabic, SCRIPT_LATIN | SCRIPT_ARABIC, "", on), arabic, "right-to-left text stays as typed");
         assert_eq!(for_family(typed, SCRIPT_LATIN | SCRIPT_ARABIC, "", Pick::default()), typed, "off, the text shows");
+    }
+
+    /// Right to left on, a sample that doesn't read right to left moves to the other side and a
+    /// right-to-left one keeps its side; off, every sample keeps the view's alignment.
+    #[test]
+    fn right_to_left_moves_other_samples_to_the_other_side() {
+        let on = Pick { rtl: true };
+        for align in [SampleAlign::Start, SampleAlign::End, SampleAlign::JustifyStart, SampleAlign::Centre] {
+            assert_eq!(align_for(align, PANGRAM, on), align.mirrored());
+            assert_eq!(align_for(align, RightToLeft::Arabic.text(), on), align);
+            assert_eq!(align_for(align, PANGRAM, Pick::default()), align);
+        }
+        assert_ne!(SampleAlign::Start.mirrored(), SampleAlign::Start, "the start moves");
+        assert_eq!(SampleAlign::Centre.mirrored(), SampleAlign::Centre, "the centre stays");
     }
 
     #[test]

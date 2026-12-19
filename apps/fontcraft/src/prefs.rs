@@ -575,6 +575,17 @@ impl SampleAlign {
     pub fn justified(self) -> bool {
         self != self.line()
     }
+
+    /// The same alignment from the other side: the start and the end swap, the centre stays.
+    pub fn mirrored(self) -> SampleAlign {
+        match self {
+            SampleAlign::Start => SampleAlign::End,
+            SampleAlign::End => SampleAlign::Start,
+            SampleAlign::JustifyStart => SampleAlign::JustifyEnd,
+            SampleAlign::JustifyEnd => SampleAlign::JustifyStart,
+            centre => centre,
+        }
+    }
 }
 
 /// How the library view lays out its families.
