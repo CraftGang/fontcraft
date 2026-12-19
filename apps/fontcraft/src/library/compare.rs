@@ -5,7 +5,9 @@
 //! a place of its own.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use craft::behavior::{DisplayOrder, EditEvent, IconId, ItemSource, PointerButton, ReorderKeys, Selection, SelectionChange};
@@ -95,6 +97,8 @@ pub struct State {
     features: BTreeMap<Tag, u32>,
     /// The members selected in the sheet.
     pub(crate) selection: Selection<FamilyKey>,
+    /// The tallest sample the columns last drew, and what they drew it for ([`fit_key`]).
+    fitted: Option<(u64, f32)>,
     /// The place shown before the comparison, which Close Comparison returns to.
     before: Option<Place>,
     /// The changes not announced yet.
@@ -632,6 +636,21 @@ fn face_of<'a>(snapshot: &'a Snapshot, family: &Family, member: &Member) -> Opti
     picked.or_else(|| sample_face(snapshot, family))
 }
 
+/// What a column's height is measured for: the members, their text, the size, alignment and
+/// features, and the column's width. Any change measures again.
+fn fit_key(members: &[Member], texts: &[&str], view: &LibraryView, width: f32, features: &[(Tag, u32)]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    format!("{members:?}{texts:?}{features:?}{:?}", view.align).hash(&mut hasher);
+    view.size.to_bits().hash(&mut hasher);
+    width.round().to_bits().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The height a column gives its sample: the `tallest` one drawn with `pad` under it, at least a
+/// line at `size` so a stand-in has room, and at most `room`.
+fn fitted_height(tallest: f32, pad: f32, size: f32, room: f32) -> f32 {
+    (tallest + pad).max(LINE_HEIGHT * size).min(room)
+}
 /// The text each member shows, as the view picks it ([`samples::Pick`]): the preview toolbar's text when it
 /// has one; else a sentence in a script every member covers; else each member's own sample. A
 /// picked script, or a right-to-left script every member covers with right to left on, gives its
@@ -724,7 +743,18 @@ fn sheet(ui: &mut Ui, library: &mut Library, words: &LibraryWords, pane: bool) {
     let across = if columns { ((width / MIN_COLUMN).floor() as usize).clamp(1, members.len()) } else { 1 };
     let picture = (width / across as f32 - 2.0 * band.inset).max(1.0);
     let lines = if columns { COLUMN_LINES } else { 1.0 };
-    let aspect = picture / (band.height + LINE_HEIGHT * lines * view.size);
+    let room = LINE_HEIGHT * lines * view.size;
+    // Columns are as high as the tallest sample needs, measured when they were last drawn for the
+    // same members, text, size and width, and never higher than the room of `COLUMN_LINES`; until
+    // then they have that room.
+    let key = columns.then(|| fit_key(&members, &texts, &view, picture, &features));
+    let text_height = match (key, library.compare.fitted) {
+        (Some(key), Some((seen, tallest))) if key == seen => fitted_height(tallest, band.inset, view.size, room),
+        _ => room,
+    };
+    let aspect = picture / (band.height + text_height);
+    let (tallest, drawn) = (Cell::new(0.0_f32), Cell::new(0_usize));
+    let (tallest, drawn) = (&tallest, &drawn);
 
     let source = Members(&members);
     let grid = TileGrid::new(words.comparison.clone())
@@ -791,6 +821,8 @@ fn sheet(ui: &mut Ui, library: &mut Library, words: &LibraryWords, pane: bool) {
                     let sample = Sample { features, coords: &coords, inverted, ..Sample::new(text, &font, points, DataColor::new(ink.egui())) };
                     let baselines: Vec<f32> = if columns {
                         let block = lay_out_block(cx, area, sample, align);
+                        tallest.set(tallest.get().max(block.galley.size().y));
+                        drawn.set(drawn.get() + 1);
                         let clip = area.intersect(cx.painter.clip_rect());
                         cx.painter.with_clip_rect(clip).galley(block.at, block.galley.clone(), ink.egui());
                         let rows = block.galley.rows.iter();
@@ -805,11 +837,26 @@ fn sheet(ui: &mut Ui, library: &mut Library, words: &LibraryWords, pane: bool) {
                 }
                 // The text shows once the face lands; the registry wakes the window.
                 Shown::Loading => {}
-                Shown::TooLarge => stand_in(cx, area, &words.too_large, note_ink),
-                Shown::Unavailable => stand_in(cx, area, note, note_ink),
+                Shown::TooLarge => {
+                    drawn.set(drawn.get() + 1);
+                    stand_in(cx, area, &words.too_large, note_ink);
+                }
+                Shown::Unavailable => {
+                    drawn.set(drawn.get() + 1);
+                    stand_in(cx, area, note, note_ink);
+                }
             }
         })
     });
+    if let Some(key) = key {
+        // With every member drawn the tallest is known; with some out of view it can only grow.
+        let seen = library.compare.fitted.filter(|(seen, _)| *seen == key && drawn.get() < members.len()).map_or(0.0, |(_, h)| h);
+        let fitted = Some((key, tallest.get().max(seen)));
+        if drawn.get() > 0 && fitted != library.compare.fitted {
+            library.compare.fitted = fitted;
+            ui.ctx().request_repaint();
+        }
+    }
 
     let ctx = ui.ctx().clone();
     for event in &out.response.events {
@@ -920,4 +967,21 @@ fn controls(
 /// A muted `note` in place of a member's text that can't be drawn.
 fn stand_in(cx: &ContentPainterCx<'_>, rect: Rect, note: &Label, ink: StyleColor) {
     cx.with_draw(|draw| draw.text(rect, &TextRun::new(note.as_str()).role(TypeRole::Caption).color(ink).elide()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{COLUMN_LINES, LINE_HEIGHT, fitted_height};
+
+    #[test]
+    fn a_column_is_as_high_as_its_tallest_sample_within_a_line_and_the_paragraph_room() {
+        let (size, pad) = (48.0, 8.0);
+        let room = LINE_HEIGHT * COLUMN_LINES * size;
+        let two_lines = 2.0 * LINE_HEIGHT * size;
+        let fitted = fitted_height(two_lines, pad, size, room);
+        assert!(fitted < room, "two lines take less than the paragraph's room");
+        assert!(fitted >= two_lines, "and the sample still fits");
+        assert!(fitted_height(0.0, pad, size, room) >= LINE_HEIGHT * size, "a stand-in keeps a line");
+        assert!(fitted_height(room * 2.0, pad, size, room) <= room, "a long sample is cut at the room");
+    }
 }
