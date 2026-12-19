@@ -152,6 +152,11 @@ impl Jobs {
         self.running.values().find(|r| r.family.eq_ignore_ascii_case(family) && (source.is_empty() || r.source.is_empty() || r.source == source))
     }
 
+    /// The jobs that have not ended, queued ones included.
+    pub fn unfinished(&self) -> impl Iterator<Item = &Running> {
+        self.running.values()
+    }
+
     /// Runs `request` through `installer`, then rescans `catalog` after an install, removal or replacement. An install also records
     /// the family's choice and copies it into the OS user font folder when that is the choice.
     pub fn start(&mut self, host: Option<&Arc<Host>>, installer: Arc<dyn Installer>, catalog: Arc<Catalog>, request: Request) {

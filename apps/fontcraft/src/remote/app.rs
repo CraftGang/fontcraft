@@ -493,6 +493,7 @@ impl FontsPanel {
         self.results_for = None;
         self.detail = None;
         self.asking = None;
+        self.clash = None;
         if let Ok(c) = &self.catalogue
             && self.source.as_ref().is_some_and(|s| c.index.source(s).is_none())
         {

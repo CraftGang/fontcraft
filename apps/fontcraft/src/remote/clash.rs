@@ -3,7 +3,7 @@
 //! its PostScript names is replaced, once the user says so, and a font of the name installed outside the store stops
 //! the install.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use craft::egui::Ui;
@@ -18,6 +18,7 @@ use craft::ui::runtime::words::CommonWords;
 use craft::ui::sections::{DialogRole, FooterButton};
 
 use crate::remote::app::{FontsPanel, Pending};
+use crate::remote::jobs::Kind;
 
 craft::ui::words! {
     /// The words of an install that meets an installed font of the same name.
@@ -33,6 +34,8 @@ craft::ui::words! {
         refused_title: template "fontsClash.refusedTitle" = "Can't install {family}";
         /// `{font}`: the installed font's family name.
         refused_text: template "fontsClash.refusedText" = "{font} is installed on this system outside the font store, so it can't be replaced from here. Remove it with your system's font tools, then install again.";
+        /// `{family}`: the family being installed; `{source}`: the collection its install is from.
+        busy_text: template "fontsClash.busyText" = "{family} from {source} is being installed. Wait for it to finish, then install again.";
     }
 }
 
@@ -64,6 +67,13 @@ pub(crate) enum Clash {
         family: String,
         /// The installed font's family name.
         font: String,
+    },
+    /// A family of the name from another collection is being installed: the install doesn't run.
+    Busy {
+        /// The family being installed.
+        family: String,
+        /// The collection the running install is from.
+        source: String,
     },
 }
 
@@ -119,6 +129,17 @@ impl FontsPanel {
         let (Pending::Install(i, _) | Pending::InstallFile(i, _)) = pending else { return None };
         let index = self.index()?;
         let family = index.families().get(*i)?;
+        // The installed-font maps only change once a job ends, so an install of another collection's family of the
+        // name that is queued or running counts too.
+        let busy = self.jobs.unfinished().filter(|r| matches!(r.kind, Kind::Install | Kind::Replace)).find_map(|r| {
+            if r.source == family.source || !r.family.eq_ignore_ascii_case(&family.family) {
+                return None;
+            }
+            index.families().iter().find(|f| f.source == r.source && f.family.eq_ignore_ascii_case(&r.family))
+        });
+        if let Some(other) = busy {
+            return Some(Clash::Busy { family: family.family.clone(), source: source_label(&index, other).0.to_owned() });
+        }
         let postscript: Vec<String> = family.files.iter().flat_map(|f| &f.postscript).map(|name| name.to_lowercase()).collect();
         let named = self.installed_by_name.get(&family.family.to_lowercase()).into_iter().flatten();
         let outside = postscript.iter().filter_map(|name| self.outside_by_postscript.get(name)).flatten();
@@ -179,10 +200,10 @@ impl FontsPanel {
         let mut open = true;
         let out = match clash {
             Clash::Replace { this, installed, .. } => {
-                let family = installed.first().map_or("", |x| x.family.as_str());
-                let mut sources: Vec<&str> = installed.iter().map(|x| x.source.as_str()).collect();
-                sources.dedup();
-                let sources = sources.join(", ");
+                let family = installed.iter().map(|x| x.family.as_str()).collect::<Vec<_>>().join(", ");
+                let family = family.as_str();
+                let sources: BTreeSet<&str> = installed.iter().map(|x| x.source.as_str()).collect();
+                let sources = sources.into_iter().collect::<Vec<_>>().join(", ");
                 let text = words.replace_text.fill(&[("family", family), ("source", &sources), ("this", this)]);
                 let answers =
                     [FooterButton::new(words.replace.clone(), DialogRole::Accept), FooterButton::new(common.cancel.clone(), DialogRole::Cancel)];
@@ -200,6 +221,16 @@ impl FontsPanel {
                     .answers([FooterButton::new(common.ok.clone(), DialogRole::Accept)])
                     .opened(Bind::bound(&mut open))
                     .automation_key("fonts.install-refused")
+                    .show(ui)
+                    .picked
+                    .map(|_| false)
+            }
+            Clash::Busy { family, source } => {
+                let text = words.busy_text.fill(&[("family", family), ("source", source)]);
+                Prompt::new(Label::from(words.refused_title.fill(&[("family", family)])), Label::from(text))
+                    .answers([FooterButton::new(common.ok.clone(), DialogRole::Accept)])
+                    .opened(Bind::bound(&mut open))
+                    .automation_key("fonts.install-busy")
                     .show(ui)
                     .picked
                     .map(|_| false)

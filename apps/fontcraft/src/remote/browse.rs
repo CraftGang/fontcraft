@@ -34,6 +34,7 @@ use crate::filter_rows::radio_column;
 use crate::remote::app::{
     Detail, FontsPanel, FontsPanelWords, Origin, Pending, Preset, ShowFilter, Tab, category_label, family_key, regular, source_name, style_count,
 };
+use crate::remote::clash::store_owner;
 use crate::remote::faces::Owner;
 use crate::remote::jobs::Kind;
 use crate::remote::samples;
@@ -524,8 +525,13 @@ impl FontsPanel {
             match event {
                 CollectionEvent::Activate(i) => {
                     if let Some(family) = self.installed.get(i).cloned() {
-                        let in_index =
-                            self.index().and_then(|index| index.families().iter().position(|f| f.family.eq_ignore_ascii_case(&family.name)));
+                        let in_index = self.index().and_then(|index| {
+                            family
+                                .faces
+                                .iter()
+                                .find_map(|f| store_owner(&index, f))
+                                .or_else(|| index.families().iter().position(|f| f.family.eq_ignore_ascii_case(&family.name)))
+                        });
                         self.detail = Some(match in_index {
                             Some(i) if family.source == Source::Store => Detail::Family(i),
                             _ => Detail::Installed(family.name.clone(), family.source),

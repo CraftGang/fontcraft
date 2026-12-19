@@ -715,8 +715,8 @@ impl Sheet {
         for (at, same) in self.same_names.iter().enumerate() {
             let named = [("family", same.family.as_str()), ("source", same.source.as_str())];
             let files = words.same_name_files.text(same.files as u64, &env.format().integer(same.files as u64)).to_string();
-            // While this family isn't installed, installing it replaces the other one.
-            let template = if self.badge.is_none() && self.store.is_empty() { &words.same_name_replaced } else { &words.same_name_text };
+            // While this family has files left to install, installing replaces the other one.
+            let template = if self.badge.is_none() { &words.same_name_replaced } else { &words.same_name_text };
             let text = template.fill(&[named[0], named[1], ("files", &files)]);
             let open = NoticeAction::new(Label::from(words.same_name_open.fill(&named).to_string()));
             let notice =
@@ -917,7 +917,7 @@ impl FamilyStyles<'_> {
             let preview_faces: Vec<&FaceInfo> =
                 self.previewed.unwrap_or_default().iter().filter(|f| file_of(self.family, f).is_some_and(|x| x.path == file.path)).collect();
             let action = match self.job {
-                Some((Kind::Install, Some(p), fraction)) if *p == file.path => Action::Running(*fraction),
+                Some((Kind::Install | Kind::Replace, Some(p), fraction)) if *p == file.path => Action::Running(*fraction),
                 _ => Action::Install(file.path.clone()),
             };
             if !preview_faces.is_empty() {
