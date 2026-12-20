@@ -161,7 +161,7 @@ impl DisplayOrder<Row> for Shown<'_> {
 impl ItemSource<Row> for Shown<'_> {}
 
 /// Whether the row of `view` stands for a group of fonts, which its dot activates.
-fn has_dot(view: &View) -> bool {
+pub(super) fn has_dot(view: &View) -> bool {
     matches!(view, View::Favourites | View::Collection(_) | View::Tag(_) | View::SmartFilter(_) | View::Folder(_))
 }
 
