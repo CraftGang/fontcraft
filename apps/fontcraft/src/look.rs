@@ -11,6 +11,7 @@ use craft::theme::{
 };
 use craft::theme_store::{SelectionChange, StoreOptions, SuiteClient, SuiteDir, SuiteView, SuiteWatch};
 use craft::ui::runtime::env::{RootEnv, system_appearance};
+use craft::ui::style::ScrollBarRest;
 
 /// The theme the window shows while nobody chose one: Graphite, a quiet neutral theme for a
 /// designer's tool.
@@ -117,6 +118,8 @@ impl SuiteLook {
                 root = root.mode(selection.mode).contrast(selection.contrast).density(selection.size).set(selection.set);
                 root.text_size = selection.text_size;
                 root.motion = selection.motion;
+                // Scroll bars stay at their whole width, so they don't grow and shrink as the pointer passes.
+                root.values.set(ScrollBarRest::Solid);
                 self.root = root;
                 self.built_for = Some((selection, system.generation));
             }
@@ -127,11 +130,27 @@ impl SuiteLook {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use craft::theme::AppSizes;
+    use craft::ui::runtime::env::Env;
+    use craft::ui::style::ScrollBarRest;
+    use craft::ui::testing::Fixture;
 
     /// A path the framework doesn't know would be dropped silently at run time.
     #[test]
     fn size_overrides_parse() {
         assert!(AppSizes::parse(super::SIZES).is_ok());
+    }
+
+    #[test]
+    fn scroll_bars_keep_their_whole_width_away_from_the_pointer() {
+        let shown = Rc::new(Cell::new(ScrollBarRest::Thin));
+        let seen = Rc::clone(&shown);
+        let mut fx = Fixture::new(move |ui| seen.set(Env::of(ui).get::<ScrollBarRest>()));
+        let root = super::SuiteLook::memory().root(fx.ctx()).clone();
+        fx.root(root).settle();
+        assert_eq!(shown.get(), ScrollBarRest::Solid);
     }
 }
