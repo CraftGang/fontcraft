@@ -33,3 +33,19 @@ families, sidebar and glyphs.
 `crates/ui-contract/src/contract/body/scroll.rs`, which #6816 doesn't change, so they would keep
 the thin bar. In FontCraft these are the filters, the details tabs, Settings and the dialogs.
 Suggested: give them a wider bar too, or at least a wider area that takes the press.
+
+## The dividers between panes flash as the pointer passes
+
+Reported in [#139](https://github.com/storytold/fontcraft/issues/139).
+
+**What happens.** The line between two panes turns into a thick accent line as soon as the pointer
+is over it, also when the pointer only crosses it or overshoots the scroll bar beside it.
+
+**Where.** `resize_line_look` in `crates/ui-contract/src/style/paint.rs` sets the accent and the
+width for the hovered state, and `Splitter` in `crates/ui-panels/src/docking/splitter.rs` paints
+it (the same at `bf56f93` and at `main` `0cd96b8`). An app can't turn it off: `SplitterRest` only
+changes the line at rest.
+
+**Suggested.** Highlight the line only while it is dragged, or after the pointer has rested on it
+for a moment; or an app setting for this beside `SplitterRest`. The resize pointer already shows
+that the line can be dragged.
